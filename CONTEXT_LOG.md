@@ -1,5 +1,5 @@
 # AVERNUS DESCENT — PROJECT CONTEXT LOG
-**Last updated:** 2026-08-23 (v=54 object art float at true aspect, bilinearly smoothed, rebased on v=53)
+**Last updated:** 2026-08-23 (v=55 Magic Missile darts curve around intervening targets, per 5e)
 **Purpose:** This file is the complete hand-off document for continuing development.
 A new chat can restore full context by reading this file (it lives in the workspace at
 `/home/user/avernus-descent/CONTEXT_LOG.md`). Keep it updated at the end of every workstream.
@@ -43,7 +43,7 @@ preview and reports bugs with exact details (tile coordinates, spells, classes).
 
 ## 3. Architecture (exact file map)
 
-- `index.html` — only file with version stamp; `<script type="module" src="src/main.js?v=54"></script>` (**currently v=54** — bump each ship).
+- `index.html` — only file with version stamp; `<script type="module" src="src/main.js?v=55"></script>` (**currently v=55** — bump each ship).
 - `style.css` — theme + `#sound-toggle` (mute button, fixed top-right, M key).
 - `tools/serve.js` — static server on port 8080, binds 0.0.0.0, sends `Cache-Control: no-store,
   no-cache, must-revalidate`; MIME map includes `.ogg/.mp3/.wav/.m4a/.flac` audio types (added in
@@ -108,7 +108,9 @@ preview and reports bugs with exact details (tile coordinates, spells, classes).
     crusher/slasher flags), `hasAction/hasBonus/spendAction/spendBonus`, `startOfTurnReset`
     (refresh + haste + thief 2 bonus), `findPath` (clips to maxCost, partial path), `hasLOS`,
     `unitAc` (wildshape AC, cover, dodge), `coverFor` (opts.ignoreCover for Spell Sniper),
-    `traceLine`/`firstProjectileBlocker`/`stampObstacleHp` (projectiles hit first body/object),
+    `traceLine`/`firstProjectileBlocker`/`stampObstacleHp` (projectiles hit first body/object), `missilePath`
+    (Magic Missile's guided path — 8-dir BFS that arcs around every other living creature + projectile-blocking
+    object/wall; returns 2 straight-line endpoints when the line is clear or no sensible detour exists),
     hide helpers (`seesClearly`, `whoCanSee` racial-aware, `whoCanHear` vs Passive Perception,
     `hasNaturallyStealthy` / `hasMaskOfTheWild`, `isObscuredByLargerCreature`, `isLightlyObscuredByNature`,
     `isHiddenUnit`, `sightOverlayTiles`, `HEARING_RANGE=12`), `generateCombatMap` (18x12, elevation plateaus, hazards; scattered obstacles stamp HP), `spawnEncounter` (boss CR cap
@@ -121,8 +123,10 @@ preview and reports bugs with exact details (tile coordinates, spells, classes).
     fire/acid), `handleZeroHp` (Death Ward, Ring of Second Chances, dying: 2 saves stabilize at 1
     HP / 2 fails death; hit-while-down auto-fail), `weaponAttack` (hex rider split: hexBonus
     separate necrotic `applyDamage` with `{magical:true, popupDelay:1150}`), `castSpell` (upcast
-    slot spend with fallback; featCasts; **null-target guard**; Eldritch Blast 1d10/ray, rays by
-    level; Scorching Ray 2d6/ray), `tickStartOfTurn`, `tickStatuses` (fire/lava hazard damage),
+    slot spend with fallback; featCasts; **null-target guard** incl. Magic Missile; Eldritch Blast
+    1d10/ray, rays by level; Scorching Ray 2d6/ray; **Magic Missile is NOT a projectile** — excluded
+    from `isProjectileSpell` per 5e, never intercepted, its `proj` FX carries a curved `path` from
+    `missilePath` that the UI follows), `tickStartOfTurn`, `tickStatuses` (fire/lava hazard damage),
     `healUnit` (ends dying), `endTurn` (**round-wrap via `wrapped` flag**, not turnIndex===0),
     `finishCombat` (stabilize downed at 1 HP), `wildShapeInto/attachWildShape/revertWildShape/
     wildShapeAttack`, `recastHex`, `recastMoonbeam` (`MOONBEAM_MOVE_TILES=12`), `scheduleSpellFx`, `enemyOpportunityAttack`, `pushUnit`
@@ -293,7 +297,7 @@ preview and reports bugs with exact details (tile coordinates, spells, classes).
 2. Run the **full battery** (below) — all must exit 0. Reinstall jsdom first if the suites fail
    with `ERR_MODULE_NOT_FOUND: Cannot find package 'jsdom'` → `npm install jsdom@24 --no-audit
    --no-fund` (jsdom does NOT persist across turns; this is expected nearly every turn).
-3. Bump `index.html` version stamp (`?v=N` → `?v=N+1`). Currently v=54 → next is v=55.
+3. Bump `index.html` version stamp (`?v=N` → `?v=N+1`). Currently v=55 → next is v=56.
 4. `node tools/build.js` (regenerates dist/; it also runs a 40-battle headless sim).
 5. Restart server if dead (server processes do NOT persist across turns): use the process tool,
    cwd `/home/user/avernus-descent`, command `node tools/serve.js`, port 8080. Kill old:
@@ -355,7 +359,10 @@ codes matter. Do NOT run suites through `headless.js` — that file is its own s
 
 ## 10. Current State / Next Steps
 
-- **Where we are:** **v=54** — object art floats at true aspect, bilinearly smoothed (see section 10.3).
+- **Where we are:** **v=55** — Magic Missile darts are guided: they no longer get intercepted by a
+  body/object on the line (per 5e RAW) and visibly curve around whatever stands between caster and
+  the chosen target (see section 10.4). Previous: v=54 object art floats at true aspect, bilinearly
+  smoothed (section 10.3).
   The user dropped `assets/sounds/music/title.mp3`; SFX played but the title track stayed
   silent. Cause: `titleScreen()` → `screen('title')` → `Audio.setScene('title')` runs at boot,
   BEFORE the AudioContext exists (it is created on the first gesture). The old
@@ -434,7 +441,7 @@ codes matter. Do NOT run suites through `headless.js` — that file is its own s
   non-darkvision.
 - **Expected next requests:** play-test bugs (exact tile coords / spells / classes), polish, sound
   or art drops, or class features for rogue/ranger. Follow the ritual + conventions. Next cache
-  stamp is **v=55**.
+  stamp is **v=56**.
 - **When the user drops sound files:** run `node tools/check_sounds.mjs` to confirm coverage;
   remind them to hard-refresh so the 404 cache clears.
 - **End of every workstream:** update THIS file (date + version bump + what changed), then ship.
@@ -461,12 +468,27 @@ codes matter. Do NOT run suites through `headless.js` — that file is its own s
 - **Display widths** are sized by visual prominence (same shape as `UNIT_DISP_W`): small clutter ~20px, ordinary props ~28–34px, major landmarks ~40–50px (`arch=50, fountain=46, hearth=44, boulder=40, table=30`, etc.). `OBJECT_ART_MAX_H` (size-aware height caps) so adjacent-row objects don't totem-stack.
 - Cache stamp is now **v=54**.
 
+## 10.4 Magic Missile darts are guided — v=55 (2026-08-23)
+
+- **Rules check (user asked):** PHB/SRD Magic Missile: "Each dart deals 1d4+1 force damage to a target of your choice that you can see within range. **A dart hits the target you chose**." No attack roll, no save, and no interception — the darts curve through the air. The user was RIGHT: the v=43 "first body/object on the flight path" interception (friendly fire included) must NOT apply to Magic Missile.
+- **Root cause:** `isProjectileSpell` in `src/5e/combat_actions.js` returned true for `sp.fx === 'magic_missile'`, so `castSpell` ran it through `interceptProjectile` and the darts got redirected to / spent on whatever stood between caster and the chosen target.
+- **Changes:**
+  - `isProjectileSpell` no longer treats Magic Missile as a projectile (weapon projectiles, ray spells, and thrown AoE are unchanged — they still intercept).
+  - New `missilePath(combat, from, to)` in `src/5e/combat.js`: if the straight line is clear it returns the 2 endpoints; otherwise an 8-directional BFS computes a short detour avoiding every OTHER living creature (ally or foe), projectile-blocking objects, and magical walls (stone_wall/wall). Collinear points are pruned; if no path exists or the detour is >40 edges / >3×Manhattan+6, it falls back to the straight line (the darts still hit — they're magic, they fly straight in that case).
+  - `scheduleSpellFx` attaches `path: missilePath(...)` to the Magic Missile `proj` FX. `drawSpellFx` `case 'proj'` in `src/ui.js` now travels along any stored polyline (piecewise-length lerp) and paints a faint dashed guide of the remaining route behind the dart.
+  - Aim preview: aiming Magic Missile now shows a dashed cyan **guided path** (new `drawMissileGuide`) curving around anything in the way, with the reticle on the chosen target — instead of the straight skill-shot line.
+  - `castSpell` Magic Missile branch gained a null/dead-target fizzle guard (consistent with the Misty Step null-target guard).
+  - Copy updates: How to Play projectile paragraph, `spellMechanicsLines` for Magic Missile, and the spell `desc` in `src/data/spells.js` now say the darts curve around whatever stands in the way.
+- **Tests:** `tools/projectile_test.mjs` sections 11–12: darts hit the chosen target while an ally + crate (section 11) or an enemy (section 12) stands in the line — no friendly fire, no object damage, no intercept log, and the FX path starts at the caster, ends at the target, and avoids the bodies on the line; a clear line stays a straight 2-point path. Full battery green (29 suites + headless).
+- Cache stamp is now **v=55**.
+
 ## 11. How to Resume in a New Chat
 
 Start a new conversation and say something like:
 
 "Continue Avernus Descent at `/home/user/avernus-descent`. Read CONTEXT_LOG.md first.
-Latest shipped work is **v=54** (object art floats at true aspect, bilinearly smoothed). Stay ready for the next play-test bug or polish request."
+Latest shipped work is **v=55** (Magic Missile darts are guided — they curve around intervening
+creatures/objects and always hit the chosen target, per 5e). Stay ready for the next play-test bug or polish request."
 
 The workspace (including this file and `.git`) persists across chats. GitHub
 https://github.com/Foodpapi/Avernus-Descent `main` is at `65d5f03` (full game through v=44).

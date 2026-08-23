@@ -291,7 +291,7 @@ export function helpScreen() {
     ['🏘 The Town (every 3rd floor)', 'A long rest restores everything and resets blessings. Hire mercenaries (fight any 4 of your roster), browse a themed shop (blacksmiths skew to steel, archers to bows, rare Mind Flayer & Bhaal shops sell strange things), and try townspeople skill checks — pass for a party-wide +1 blessing until the next long rest, fail for a −1. Clerics, druids and wizards prepare their daily spells at camp.'],
 
     ['⛰ Terrain', 'High ground gives +1 to ranged attacks per elevation. Low cover (tables, crates, logs) gives +2 AC vs ranged. Tall obstacles block sight. Destroyable objects have HP bars, materials, and resistances (wood hates fire, stone hates thunder…). Hazards hurt: fire, lava, brambles, grease, deep water (don\'t fall in!).'],
-    ['🎲 Combat', '5e rules: action + bonus action + movement. Attack rolls vs AC, saving throws, advantage/disadvantage, critical hits, spell slots, concentration, conditions, death saves (fail two → death; any heal revives). Characters walk tile-by-tile (just like enemies), so opportunity attacks and hazards like grease play out on the tiles they actually step on. Damage numbers float up color-coded by type — red fire 🔥, blue cold ❄, green acid 🧪, ⚔ slashing, ⚒ bludgeoning (✨ prefix = magical), 💚 healing. Ranged attacks, rays, magic missile and thrown items hit the FIRST body or object on the flight path — including allies (friendly fire). Mental spells (Hex, Hold Person, Sacred Flame, Vicious Mockery) are not projectiles. Objects are auto-hit; creatures still require an attack roll. Hide: you cannot hide while clearly seen (5e). Your Stealth check is contested by each foe\'s Passive Perception — they can hear you even without line of sight. Halflings can hide behind a larger creature (Naturally Stealthy); Wood Elves can hide in foliage or mist (Mask of the Wild). While hidden, enemy line of sight is painted red on the map — step into it or get too close and you are spotted. Rogues 2+ can Hide as a bonus action (Cunning Action). Bows and thrown weapons fly as on-screen projectiles.'],
+    ['🎲 Combat', '5e rules: action + bonus action + movement. Attack rolls vs AC, saving throws, advantage/disadvantage, critical hits, spell slots, concentration, conditions, death saves (fail two → death; any heal revives). Characters walk tile-by-tile (just like enemies), so opportunity attacks and hazards like grease play out on the tiles they actually step on. Damage numbers float up color-coded by type — red fire 🔥, blue cold ❄, green acid 🧪, ⚔ slashing, ⚒ bludgeoning (✨ prefix = magical), 💚 healing. Ranged attacks, rays and thrown items hit the FIRST body or object on the flight path — including allies (friendly fire). Magic Missile is the exception: per 5e the darts curve through the air around whatever stands in the way and always strike the target you chose — nothing between you and your target can intercept them. Mental spells (Hex, Hold Person, Sacred Flame, Vicious Mockery) are not projectiles. Objects are auto-hit; creatures still require an attack roll. Hide: you cannot hide while clearly seen (5e). Your Stealth check is contested by each foe\'s Passive Perception — they can hear you even without line of sight. Halflings can hide behind a larger creature (Naturally Stealthy); Wood Elves can hide in foliage or mist (Mask of the Wild). While hidden, enemy line of sight is painted red on the map — step into it or get too close and you are spotted. Rogues 2+ can Hide as a bonus action (Cunning Action). Bows and thrown weapons fly as on-screen projectiles.'],
     ['🎖 Feats', 'ASIs and feats follow CLASS level (5e rules): at class levels 4, 8, 12, 16 and 19 — plus 6 & 14 for fighters and 10 for rogues — you may take a FEAT instead of the ability score increase. Multiclassing does not change your class-level milestones: a Wizard 3 / Barbarian 1 gets no ASI until one of those classes reaches its milestone. 29 feats with real mechanics: Great Weapon Master & Sharpshooter (toggleable -5/+10), Polearm Master, Sentinel, War Caster, Elemental Adept, Lucky, Mobile, Charger, Tough, Resilient, Magic Initiate and more.'],
 
     ['🎁 Loot', 'After each victory choose loot: weapons (possibly enchanted), armor, potions, scrolls. Boss floors (every 3rd) drop better loot.'],
@@ -1832,6 +1832,7 @@ function spellMechanicsLines(sp, char) {
     return [
       'No attack roll and no saving throw — the darts strike unerringly.',
       'Each dart deals 1d4+1 force damage (3 darts, +1 dart per spell level above 1st).',
+      'The darts curve around creatures and objects in the way — nothing between you and the target can intercept them (5e).',
     ];
   }
   if (sp.fx === 'sleep') {
@@ -2828,6 +2829,34 @@ function tilesOnLine(x0, y0, x1, y1) {
   return tiles;
 }
 
+// Magic Missile aim preview: the darts are guided (5e) — show the actual
+// path they will fly, curving around creatures/objects between the caster
+// and the chosen target, so nothing in the way is a worry.
+function drawMissileGuide(ctx, combat, u, aim, scale) {
+  const path = Combat.missilePath(combat, { x: u.x, y: u.y }, { x: aim.x, y: aim.y });
+  const tc = (p) => ({ x: (p.x + 0.5) * TILE_SIZE * scale, y: (p.y + 0.5) * TILE_SIZE * scale });
+  const pts = path.map(tc);
+  ctx.save();
+  ctx.strokeStyle = 'rgba(90,224,232,0.8)';
+  ctx.lineWidth = 1.5 * scale;
+  ctx.setLineDash([4 * scale, 3 * scale]);
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  // reticle on the chosen target (the darts will hit exactly this one)
+  const rx = pts[pts.length - 1].x, ry = pts[pts.length - 1].y;
+  ctx.strokeStyle = 'rgba(140,255,120,0.9)';
+  ctx.lineWidth = 2 * scale;
+  ctx.beginPath(); ctx.arc(rx, ry, 7 * scale, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(rx - 9 * scale, ry); ctx.lineTo(rx + 9 * scale, ry);
+  ctx.moveTo(rx, ry - 9 * scale); ctx.lineTo(rx, ry + 9 * scale);
+  ctx.stroke();
+  ctx.restore();
+}
+
 // Skill-shot line: shows the flight path of ranged attacks & ray spells.
 function drawRayPreview(ctx, combat, u, aim, scale, range, opts = {}) {
   const tiles = tilesOnLine(u.x, u.y, aim.x, aim.y);
@@ -2983,9 +3012,12 @@ function drawAimOverlay(ctx, combat, scale) {
       }
     }
     // ray spells (fire bolt, chromatic orb, scorching ray, guiding bolt…) show
-    // their flight path, obstacles and any unit they'd cross
+    // their flight path, obstacles and any unit they'd cross — Magic Missile
+    // instead shows its guided dart path, which curves around whatever stands
+    // in the way (the darts can't be intercepted, per 5e).
     if (sp.mode === 'ranged' || sp.mode === 'aoe') {
-      drawRayPreview(ctx, combat, u, hov, scale, spellRangeFor(u.char, sp), { spell: sp });
+      if (sp.id === 'magic_missile') drawMissileGuide(ctx, combat, u, hov, scale);
+      else drawRayPreview(ctx, combat, u, hov, scale, spellRangeFor(u.char, sp), { spell: sp });
     }
     if (sp.mode === 'aoe') {
       const r = (sp.aoeRadius * 2 + 1) * TILE_SIZE * scale;
@@ -3705,8 +3737,44 @@ function drawSpellFx(ctx, combat, scale) {
       case 'proj': {
         const isBolt = f.kind === 'arrow' || f.kind === 'thrown';
         const t = Math.min(age / (isBolt ? 0.42 : 0.55), 1);
-        const px = lerp(from.x, to.x, t), py = lerp(from.y, to.y, t);
+        // Guided flight (Magic Missile): travel along the stored polyline so
+        // the dart visibly arcs around any body/object between the caster
+        // and the chosen target. Falls back to the straight line otherwise.
+        let pts = null, seg = [], total = 0, segIdx = 0;
+        if (f.path && f.path.length >= 2) {
+          pts = f.path.map(p => tc(p.x, p.y));
+          for (let i = 1; i < pts.length; i++) {
+            const L = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+            seg.push(L);
+            total += L;
+          }
+        }
+        let px, py;
+        if (pts && total > 0) {
+          let d = total * t;
+          while (segIdx < seg.length - 1 && d > seg[segIdx]) { d -= seg[segIdx]; segIdx++; }
+          const a = pts[segIdx], b = pts[segIdx + 1] || pts[segIdx];
+          const fr = seg[segIdx] ? d / seg[segIdx] : 1;
+          px = lerp(a.x, b.x, fr);
+          py = lerp(a.y, b.y, fr);
+        } else {
+          px = lerp(from.x, to.x, t);
+          py = lerp(from.y, to.y, t);
+        }
         ctx.globalAlpha = alpha;
+        // faint dashed guide showing where the dart will still go
+        if (pts && seg.length >= 2 && age < 0.99) {
+          ctx.globalAlpha = alpha * 0.3;
+          ctx.strokeStyle = f.color;
+          ctx.lineWidth = 1.4 * scale;
+          ctx.setLineDash([3 * scale, 4 * scale]);
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          for (let i = segIdx + 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.globalAlpha = alpha;
+        }
         if (isBolt) {
           const dx = to.x - from.x, dy = to.y - from.y;
           const len = Math.hypot(dx, dy) || 1;

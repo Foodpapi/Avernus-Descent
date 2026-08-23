@@ -231,5 +231,47 @@ step('materials + projectile flags');
   step('monster ranged attack intercepts on a crate');
 }
 
+// ============ 11. MAGIC MISSILE IS NOT INTERCEPTED (5e RAW) ============
+// PHB: "A dart hits the target you chose." The darts curve through the air
+// around intervening creatures/objects — no friendly fire, no crate damage.
+{
+  const wiz = Combat.makeUnit(mkChar('wizard', 'Dart', 'evocation'), 'player', 2, 5);
+  const ally = Combat.makeUnit(mkChar('fighter', 'Bystander', 'champion'), 'player', 5, 5);
+  const foe = Combat.makeUnit(mkChar('fighter', 'Chosen', 'champion'), 'enemy', 8, 5);
+  const battle = battleOf([wiz, ally, foe]);
+  const crate = placeCrate(battle, 6, 5);
+  const foeHp = foe.hp, allyHp = ally.hp, crateHp = crate.hp;
+  Actions.castSpell(battle, wiz, 'magic_missile', { target: foe });
+  assert(foe.hp < foeHp, 'the darts strike the chosen target');
+  assert(ally.hp === allyHp, 'an ally standing in the way is untouched (no friendly fire)');
+  assert(crate.hp === crateHp, 'a crate standing in the way is untouched');
+  assert(!battle.log.some(l => /intercepted|Friendly fire|slams into/.test(l)), 'no intercept is logged');
+  // the FX must carry a curved flight path that avoids the bodies on the line
+  const fx = battle.fx.find(f => f.type === 'proj' && f.path && f.path.length >= 3);
+  assert(fx, 'the missile fx carries a curved flight path');
+  assert(fx.path[0].x === 2 && fx.path[0].y === 5, 'the path starts at the caster');
+  const last = fx.path[fx.path.length - 1];
+  assert(last.x === 8 && last.y === 5, 'the path ends at the chosen target');
+  assert(!fx.path.some(p => p.x === 5 && p.y === 5), 'the path avoids the ally on the line');
+  assert(!fx.path.some(p => p.x === 6 && p.y === 5), 'the path avoids the crate on the line');
+  step('Magic Missile curves around an ally + crate and still hits its target');
+}
+
+// ============ 12. MAGIC MISSILE AVOIDS ENEMIES IN THE WAY TOO ============
+{
+  const wiz = Combat.makeUnit(mkChar('wizard', 'Dart2', 'evocation'), 'player', 2, 5);
+  const blocker = Combat.makeUnit(mkChar('fighter', 'Wallguy', 'champion'), 'enemy', 5, 5);
+  const foe = Combat.makeUnit(mkChar('fighter', 'Chosen2', 'champion'), 'enemy', 8, 5);
+  const battle = battleOf([wiz, blocker, foe]);
+  const blockerHp = blocker.hp, foeHp = foe.hp;
+  Actions.castSpell(battle, wiz, 'magic_missile', { target: foe });
+  assert(blocker.hp === blockerHp, 'an enemy standing in the way is not hit either');
+  assert(foe.hp < foeHp, 'the chosen target still takes all the darts');
+  // clear line: no detour needed, path stays a straight line
+  const clear = Combat.missilePath(battle, { x: 2, y: 5 }, { x: 3, y: 5 });
+  assert(clear.length === 2, 'a clear line stays a straight line (2 endpoints)');
+  step('Magic Missile ignores an enemy in the way; clear lines stay straight');
+}
+
 console.log('projectile_test: all good');
 process.exit(0);

@@ -16,7 +16,7 @@ import {
   unitAt, getStatus, addStatus, removeStatus, unitAc, elevationAt, inBounds, isPassable, moveCost, findPath,
   hasLOS, canSee, coverFor, roll, d20, attackRoll, updateVision, enemyVisible, startOfTurnReset, currentUnit,
   aliveEnemies, alivePlayers, DMG_TYPES, pushPopup, pushFx, firstProjectileBlocker, stampObstacleHp,
-  canSeeUnit, whoCanSee, isClearlySeen, whoCanHear,
+  canSeeUnit, whoCanSee, isClearlySeen, whoCanHear, missilePath,
 } from './combat.js';
 
 export function log(combat, msg) {
@@ -139,7 +139,9 @@ export function isProjectileSpell(sp) {
   if (!sp) return false;
   if (sp.mode === 'melee') return false; // shocking grasp / inflict wounds are not flight-path shots
   if (sp.attack) return true;
-  if (sp.fx === 'magic_missile') return true;
+  // Magic Missile is deliberately NOT a flight-path shot: per 5e the darts
+  // curve through the air and "hit the target you chose" — a creature or
+  // object standing in between can never intercept them (see missilePath).
   return false;
 }
 
@@ -1144,11 +1146,19 @@ export function castSpell(combat, caster, spellId, opts = {}) {
   } else {
     // targeted: ranged / melee / ally / self
     if (sp.fx === 'magic_missile') {
+      const tgt = targets[0];
+      if (!tgt || tgt.dead || tgt.hp <= 0) {
+        // null-target guard: no living target = fizzle (slot already spent)
+        log(combat, `✨ ${caster.name}'s ${sp.name} fizzles — there is no target for the darts.`);
+        scheduleSpellFx(combat, caster, sp, opts);
+        updateVision(combat);
+        return { ok: true, dmg: 0 };
+      }
       const n = 3 + upcast;
       let dmg = 0;
       for (let i = 0; i < n; i++) dmg += roll(combat.rng, '1d4') + 1;
-      log(combat, `✨ ${caster.name} casts ${sp.name}: ${n} darts strike ${targets[0].name} for ${dmg} force damage!`);
-      result.dmg = applyDamage(combat, targets[0], caster, dmg, 'force', { noMirror: true, magical: true }).dealt;
+      log(combat, `✨ ${caster.name} casts ${sp.name}: ${n} darts strike ${tgt.name} for ${dmg} force damage!`);
+      result.dmg = applyDamage(combat, tgt, caster, dmg, 'force', { noMirror: true, magical: true }).dealt;
     } else {
       resolveGenericSpell(combat, caster, sp, opts, targets, dc, atk, upcast, rollSave, result);
     }
@@ -2647,7 +2657,11 @@ export function scheduleSpellFx(combat, caster, sp, opts) {
       if (sp.id === 'chromatic_orb') color = SPELL_FX_COLORS[opts.element || sp.dmgType] || color;
       if (sp.id === 'magic_missile') color = SPELL_FX_COLORS.force;
       if (sp.mode === 'ranged' || sp.mode === 'aoe') {
-        pushFx(combat, { type: 'proj', x0: from.x, y0: from.y, x1: aim.x, y1: aim.y, color, dur: 460 });
+        const projFx = { type: 'proj', x0: from.x, y0: from.y, x1: aim.x, y1: aim.y, color, dur: 460 };
+        // Magic Missile darts follow a guided path that arcs around any
+        // creature/object on the way — they still strike the chosen target.
+        if (sp.id === 'magic_missile') projFx.path = missilePath(combat, from, aim);
+        pushFx(combat, projFx);
       } else if (sp.mode === 'melee') {
         pushFx(combat, { type: 'flash', x: aim.x, y: aim.y, color, dur: 320 });
       }

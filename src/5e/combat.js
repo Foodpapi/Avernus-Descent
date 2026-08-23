@@ -290,6 +290,74 @@ export function firstProjectileBlocker(combat, x0, y0, x1, y1) {
   return { kind: 'clear', early: false, x: x1, y: y1 };
 }
 
+// Magic Missile (5e): "A dart hits the target you chose." The darts curve
+// through the air around whatever stands in the way, so they can NEVER be
+// intercepted by an intervening creature (ally or foe) or object. This
+// returns a short 8-directional path from `from` to `to` (tile coords,
+// inclusive) that avoids every other living creature and every
+// projectile-blocking object / magical wall, so the FX can visibly arc
+// around them. Returns the two straight-line endpoints when the line is
+// already clear or no sensible detour exists (the darts fly straight then).
+export function missilePath(combat, from, to) {
+  const sx = from.x, sy = from.y, tx = to.x, ty = to.y;
+  const straight = () => [{ x: sx, y: sy }, { x: tx, y: ty }];
+  if (sx === tx && sy === ty) return [{ x: sx, y: sy }, { x: tx, y: ty }];
+  const block = firstProjectileBlocker(combat, sx, sy, tx, ty);
+  if (!block.early) return straight(); // nothing between caster and target
+  const key = (x, y) => y * combat.w + x;
+  const isBlocked = (x, y) => {
+    if (!inBounds(combat, x, y)) return true;
+    if (x === tx && y === ty) return false; // the chosen target's tile
+    if (unitAt(combat, x, y)) return true;  // curve around any other living creature
+    if (combat.effects && combat.effects.some(e => (e.type === 'stone_wall' || e.type === 'wall') && e.x === x && e.y === y)) return true;
+    const t = combat.grid[y] && combat.grid[y][x];
+    if (t && t.obstacle && obstacleBlocksProjectile(OBSTACLES[t.obstacle])) return true;
+    return false;
+  };
+  const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+  const dist = new Map();
+  const prev = new Map();
+  dist.set(key(sx, sy), 0);
+  const q = [[sx, sy]];
+  let found = false;
+  let guard = 0;
+  while (q.length && guard++ < 4000) {
+    const [cx, cy] = q.shift();
+    if (cx === tx && cy === ty) { found = true; break; }
+    const cd = dist.get(key(cx, cy));
+    for (const [dx, dy] of DIRS) {
+      const nx = cx + dx, ny = cy + dy;
+      if (isBlocked(nx, ny)) continue;
+      const k = key(nx, ny);
+      if (dist.has(k)) continue;
+      dist.set(k, cd + 1);
+      prev.set(k, key(cx, cy));
+      q.push([nx, ny]);
+    }
+  }
+  if (!found) return straight(); // walled in — the darts fly straight anyway
+  const full = [];
+  let cur = key(tx, ty);
+  let steps = 0;
+  while (cur !== undefined && steps++ < 1000) {
+    full.push({ x: cur % combat.w, y: Math.floor(cur / combat.w) });
+    cur = prev.get(cur);
+  }
+  full.reverse();
+  const edges = full.length - 1;
+  const manhattan = Math.abs(tx - sx) + Math.abs(ty - sy);
+  // a detour longer than this looks ridiculous — fly straight instead
+  if (edges > 40 || edges > manhattan * 3 + 6) return straight();
+  // prune collinear points so only the corners remain
+  const pts = [full[0]];
+  for (let i = 1; i < full.length - 1; i++) {
+    const a = full[i - 1], b = full[i], c = full[i + 1];
+    if ((b.x - a.x) * (c.y - b.y) !== (b.y - a.y) * (c.x - b.x)) pts.push(b);
+  }
+  pts.push(full[full.length - 1]);
+  return pts;
+}
+
 export function canSee(combat, u, tx, ty) {
   return observerCanSeeTile(combat, u, tx, ty);
 }
