@@ -1,5 +1,5 @@
 # AVERNUS DESCENT — PROJECT CONTEXT LOG
-**Last updated:** 2026-08-22 (v=51 player tile-by-tile combat walk)
+**Last updated:** 2026-08-22 (v=52 object art float at true aspect, bilinearly smoothed)
 **Purpose:** This file is the complete hand-off document for continuing development.
 A new chat can restore full context by reading this file (it lives in the workspace at
 `/home/user/avernus-descent/CONTEXT_LOG.md`). Keep it updated at the end of every workstream.
@@ -43,7 +43,7 @@ preview and reports bugs with exact details (tile coordinates, spells, classes).
 
 ## 3. Architecture (exact file map)
 
-- `index.html` — only file with version stamp; `<script type="module" src="src/main.js?v=51"></script>` (**currently v=51** — bump each ship).
+- `index.html` — only file with version stamp; `<script type="module" src="src/main.js?v=52"></script>` (**currently v=52** — bump each ship).
 - `style.css` — theme + `#sound-toggle` (mute button, fixed top-right, M key).
 - `tools/serve.js` — static server on port 8080, binds 0.0.0.0, sends `Cache-Control: no-store,
   no-cache, must-revalidate`; MIME map includes `.ogg/.mp3/.wav/.m4a/.flac` audio types (added in
@@ -172,10 +172,16 @@ preview and reports bugs with exact details (tile coordinates, spells, classes).
 - `src/render/`:
   - `sprites.js` — `TILE_SIZE=28`, `SPRITE_W=20`, `SPRITE_H=24`; `UNIT_DISP_W = {tiny:18,
     small:21, medium:24, large:31, huge:35}`; `UNIT_ART_MAX_H` (18→1.6, 21→1.7, 24→1.8, 31→2.1,
-    35→2.4 — was 3.2×, caused "wolf hat" bug); `UNIT_ART_RES=2`; `drawImageCover` (smooth when
+    35→2.4 — was 3.2×, caused "wolf hat" bug); `UNIT_ART_RES=2`; `OBJECT_DISP_W` + `OBJECT_ART_MAX_H`
+    (per-object display width by visual prominence, mirroring the unit-size system so
+    object art FLOATS at true aspect on top of the base tile via `_objSprite` — see v=52);
+    `objectDisplayWidth(ob)` / `objectArtCanvas(art, sizeW)` / `drawObjectArt` (bottom-anchored
+    contain, bilinear smoothing when downscaling); `drawImageCover` (smooth when
     scale<0.75); `drawUnitArt` (bottom-anchored contain with trimBounds source rect); `drawTile`
-    (3 layers: tiles/* art, objects/* art replaces procedural obstacle, hazard art overlays; border
-    walls procedural unless wall art); sprite cache key includes artId; `_isArt/_hasArt/_dispW/_dispH`.
+    (3 layers: tiles/* art REPLACES the procedural tile, objects/* art replaces the procedural
+    obstacle (now floats at true aspect via `_objSprite` on the returned canvas), hazard art
+    composites on top; border walls procedural unless wall art); sprite cache key includes artId;
+    `_isArt/_hasArt/_dispW/_dispH`.
   - `assets.js` — `BASE='assets/'`; imageCache/pending/trimCache; `loadAsset` (cache-backs 404 as
     null, `onAssetsChanged` notifies live re-render); `assetStatus(path)`; `tileAssetPaths(locId,
     tile, loc)` with `pick()` primary (`loc.artId||locId`) vs `fallbackArtId`, house/wall special
@@ -294,7 +300,7 @@ preview and reports bugs with exact details (tile coordinates, spells, classes).
 2. Run the **full battery** (below) — all must exit 0. Reinstall jsdom first if the suites fail
    with `ERR_MODULE_NOT_FOUND: Cannot find package 'jsdom'` → `npm install jsdom@24 --no-audit
    --no-fund` (jsdom does NOT persist across turns; this is expected nearly every turn).
-3. Bump `index.html` version stamp (`?v=N` → `?v=N+1`). Currently v=51 → next is v=52.
+3. Bump `index.html` version stamp (`?v=N` → `?v=N+1`). Currently v=52 → next is v=53.
 4. `node tools/build.js` (regenerates dist/; it also runs a 40-battle headless sim).
 5. Restart server if dead (server processes do NOT persist across turns): use the process tool,
    cwd `/home/user/avernus-descent`, command `node tools/serve.js`, port 8080. Kill old:
@@ -356,7 +362,18 @@ codes matter. Do NOT run suites through `headless.js` — that file is its own s
 
 ## 10. Current State / Next Steps
 
-- **Where we are:** **v=51** — player combat walk is now tile-by-tile, matching enemy steps.
+- **Where we are:** **v=52** — object art (boulder, arch, fountain, hearth, etc.)
+  is no longer crushed into a 28×28 tile canvas. It now floats at its TRUE aspect
+  ratio on top of the tile, bilinearly smoothed, the same way unit art has always
+  worked. A 1600×1600 source PNG is rendered into a ~30–50px 2× internal canvas
+  (e.g. 60×60) bottom-anchored to the tile, so the detail survives instead of
+  becoming a 56×56 pixelated blur. The combat `render()` and `renderWalk()` both
+  composite `_objSprite` on top of the base tile canvas with smoothing on. Object
+  display widths are sized by visual prominence (small clutter ~20px, ordinary
+  props ~28–34px, major landmarks like arch/fountain/hearth ~40–50px) with
+  size-aware height caps so adjacent-row objects don't totem-stack. 28 suites
+  + headless all green. Next cache stamp is **v=53**.
+- **v=51 (previous):** player combat walk is now tile-by-tile, matching enemy steps.
   Clicking a reachable tile no longer warps the sprite to the destination. `drivePlayerSteps`
   in `src/ui.js` walks the `findPath` result one tile at a time (200 ms gap, same as
   `driveEnemySteps`), re-rendering after each hop so grease slips, brambles, spike growth
@@ -456,7 +473,7 @@ codes matter. Do NOT run suites through `headless.js` — that file is its own s
 Start a new conversation and say something like:
 
 "Continue Avernus Descent at `/home/user/avernus-descent`. Read CONTEXT_LOG.md first.
-Latest shipped work is **v=51** (player tile-by-tile combat walk). Stay ready for the next play-test bug or polish request."
+Latest shipped work is **v=52** (object art floats at true aspect, bilinearly smoothed). Stay ready for the next play-test bug or polish request."
 
 The workspace (including this file and `.git`) persists across chats. GitHub
 https://github.com/Foodpapi/Avernus-Descent `main` is at `65d5f03` (full game through v=44).

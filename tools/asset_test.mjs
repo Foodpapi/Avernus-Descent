@@ -40,7 +40,7 @@ step(`manifest covers all ${classes.length} classes`);
 
 // ---- 2. renderer behavior with a FAKE browser (mixed success/failure) ----
 // Only ONE asset "exists": tiles/tavern_ground_1.png. Everything else 404s.
-const SUCCESS = new Set(['tiles/tavern_ground_1.png', 'tiles/tavern_ground_2.png', 'units/class_fighter.png', 'units/class_padded.png', 'units/monster_bandit.png', 'units/monster_dragon_young_red.png', 'units/monster_wight.png', 'objects/table.png']);
+const SUCCESS = new Set(['tiles/tavern_ground_1.png', 'tiles/tavern_ground_2.png', 'units/class_fighter.png', 'units/class_padded.png', 'units/monster_bandit.png', 'units/monster_dragon_young_red.png', 'units/monster_wight.png', 'objects/table.png', 'objects/boulder.png']);
 // per-path fake sizes: exercise square, wide, and tall sources
 const SIZES = {
   'tiles/tavern_ground_1.png': [56, 56],      // square tile (sane case)
@@ -48,7 +48,8 @@ const SIZES = {
   'units/class_fighter.png': [100, 100],      // SQUARE unit art
   'units/class_padded.png': [10, 10],         // tiny image with transparent padding
   'units/monster_bandit.png': [100, 100],     // the bug report's monster
-  'objects/table.png': [56, 56],              // object art
+  'objects/table.png': [56, 56],              // object art (square, ~1:1)
+  'objects/boulder.png': [1024, 1024],        // very large art → downscale smoothing
 };
 const ALL_DRAWS = [];
 function makeCtx() {
@@ -385,6 +386,41 @@ step('loader tolerates no-browser environments');
   // drew the art (last draw on that canvas is the art composite)
   assert(tc2._hasArt === true, 'tile flagged as art-backed');
   step('cached object art replaces the procedural object (no double-drawing)');
+
+  // 8e. object art floats at its TRUE aspect ratio (units-style), not
+  // crushed into the 28×28 tile. The base tile canvas carries an `_objSprite`
+  // with `_isArt / _dispW / _dispH` markers so the combat renderer can
+  // bottom-anchor and smooth it.
+  assert(tc2._objSprite && tc2._objSprite._isArt === true,
+    'tile with object art must carry a float _objSprite');
+  assert(tc2._objSprite._dispW === 30,
+    `table display width must be 30px (got ${tc2._objSprite._dispW})`);
+  // canvas is 2× the display size for crispness
+  assert(tc2._objSprite.width === 60,
+    `table sprite canvas should be 60 wide (got ${tc2._objSprite.width})`);
+  // 56×56 source aspect (1:1) drawn into a 60×60 canvas preserves ratio
+  const tableDraw5 = tableDraws.find(d => d.args.length === 5 && d.args[3] === 60);
+  assert(!!tableDraw5, 'table art should be drawn into a 60-wide 2x canvas');
+  step('object art floats at true aspect (table 56x56 → 30px display @ 2x canvas)');
+
+  // 8f. a LARGE source (1024×1024) downscaled to the 60×60 display canvas
+  // uses bilinear smoothing so a tiny scaled-down object doesn't look pixelated.
+  assets.loadAsset('objects/boulder.png', () => {});
+  await new Promise(r => setTimeout(r, 40));
+  const bigImg = assets.getCached('objects/boulder.png');
+  sprites.clearTileCache();
+  const bigTile = { ground: LOCATION_MAP.tavern.ground[0], obstacle: 'boulder', elevation: 0, hazard: null };
+  const tc3 = sprites.drawTile(bigTile, LOCATION_MAP.tavern);
+  assert(tc3._objSprite && tc3._objSprite._isArt === true,
+    'boulder tile should also carry a float _objSprite');
+  const bigDraws = ALL_DRAWS.filter(d => d.args[0] === bigImg && d.args.length === 5);
+  // boulder dispW is 40 → 2x canvas is 80, but the table tile (with the table
+  // object art) drew from a 56x56 source into 60x60 — boulder uses 1024x1024
+  // into 80x80. Either way, find the draw into the 2x canvas.
+  const downscale = bigDraws.find(d => d.args[3] === tc3._objSprite.width);
+  assert(!!downscale, '1024px source should be drawn into the 2x object canvas');
+  assert(downscale.smooth === true, 'heavy downscale should use smoothing (no nearest-neighbor)');
+  step('large object art downscales with bilinear smoothing (1024 → 2x display)');
 }
 
 // ---- 9. SPRITE HEIGHT CAP: no more totem/hat stacking between adjacent rows ----
