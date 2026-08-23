@@ -2,7 +2,7 @@
 // Topographical depth: elevation (high ground), cover objects, hazards
 // (fire/lava/water/darkness/brambles/grease), and LOS blockers.
 
-import { mod, computeAc, computeSpeed, weaponDiceFor, weaponStatFor, attackBonusFor, isProficientWithWeapon, sneakAttackDice, isFinesseOrRanged, savingThrowMod, buildMonster, rollMonsterHp, monsterMod, hasFeat, passivePerception } from './rules.js';
+import { mod, computeAc, computeSpeed, weaponDiceFor, weaponStatFor, attackBonusFor, isProficientWithWeapon, sneakAttackDice, isFinesseOrRanged, savingThrowMod, buildMonster, rollMonsterHp, monsterMod, hasFeat, passivePerception, townMod } from './rules.js';
 import { WEAPONS, FISTS, ARMORS, ENCHANTMENTS, CONSUMABLES } from '../data/items.js';
 import { SPELL_MAP, cantripDmg } from '../data/spells.js';
 import { MONSTERS, ELITE_TRAITS, xpForCr } from '../data/monsters.js';
@@ -838,17 +838,23 @@ export function spawnEncounter(combat, party, floor, rng, opts = {}) {
 
   combat.units = units;
 
-  // initiative
+  // Initiative is a Dexterity check (PHB): d20 + DEX mod + bonuses.
+  // Banner of Dawn / town blessings / Alert apply to the party only.
+  const initRolls = [];
   for (const u of units) {
     const dex = u.char.stats ? u.char.stats.DEX : u.char.abilities.DEX;
-    const iniBonus = (opts.initiativeBonus || 0);
-    const townInit = (u.team === 'player' && u.char.townBuffs) ? u.char.townBuffs.reduce((s2, b) => s2 + (b.kind === 'initiative' ? (b.value || 0) : 0), 0) : 0;
+    const dexMod = mod(dex);
+    const die = d20(rng);
+    const partyBonus = (u.team === 'player') ? (opts.initiativeBonus || 0) : 0;
+    const townInit = (u.team === 'player' && u.char) ? townMod(u.char, 'initiative') : 0;
     const alertBonus = (u.team === 'player' && u.char && hasFeat(u.char, 'alert')) ? 5 : 0;
-    u.initiative = d20(rng) + mod(dex) + iniBonus + townInit + alertBonus + (u.team === 'player' ? 0 : 0);
-    if (u.char.id && opts.alertBonus) u.initiative += opts.alertBonus;
+    const extraAlert = (u.team === 'player' && u.char && u.char.id && opts.alertBonus) ? opts.alertBonus : 0;
+    u.initiative = die + dexMod + partyBonus + townInit + alertBonus + extraAlert;
     u.hasActedThisCombat = false;
+    initRolls.push({ u, die, dexMod, partyBonus, townInit, alertBonus, extraAlert });
   }
   units.sort((a, b) => b.initiative - a.initiative || (a.team === 'player' ? -1 : 1));
+  initRolls.sort((a, b) => b.u.initiative - a.u.initiative || (a.u.team === 'player' ? -1 : 1));
   combat.order = units.map(u => u.id);
   combat.turnIndex = 0;
   combat.round = 1;
@@ -856,6 +862,8 @@ export function spawnEncounter(combat, party, floor, rng, opts = {}) {
   combat.won = false;
   combat.firstRound = true;
   combat.surprise = !!opts.surprise;
+
+  logInitiativeRolls(combat, initRolls);
 
   for (const u of units) startOfTurnReset(combat, u);
   updateVision(combat);
@@ -865,6 +873,26 @@ export function spawnEncounter(combat, party, floor, rng, opts = {}) {
     combat.log.push('AMBUSH! The enemy catches you off guard — they act first!');
   }
   return combat;
+}
+
+function signedBonus(n) { return n >= 0 ? '+' + n : String(n); }
+
+// Write every unit's initiative roll into the combat log, highest first,
+// so the right-hand panel shows the full Dexterity check at floor start.
+export function logInitiativeRolls(combat, rolls) {
+  if (!combat.log) combat.log = [];
+  const locName = (combat.loc && combat.loc.name) ? combat.loc.name : 'the Descent';
+  combat.log.push('— Floor ' + combat.floor + ' · ' + locName + ' —');
+  combat.log.push('⚔ Initiative');
+  for (const r of rolls) {
+    const parts = [String(r.die), signedBonus(r.dexMod) + ' DEX'];
+    if (r.alertBonus) parts.push(signedBonus(r.alertBonus) + ' Alert');
+    if (r.partyBonus) parts.push(signedBonus(r.partyBonus) + ' Banner of Dawn');
+    if (r.townInit) parts.push(signedBonus(r.townInit) + ' blessing');
+    if (r.extraAlert) parts.push(signedBonus(r.extraAlert));
+    combat.log.push(r.u.name + ' — ' + r.u.initiative + ' (' + parts.join(' ') + ')');
+  }
+  combat.log.push('Turn order: ' + rolls.map(r => r.u.name).join(' → '));
 }
 
 export function startOfTurnReset(combat, u) {

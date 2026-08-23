@@ -1350,12 +1350,13 @@ function buildHud(cs) {
   top.appendChild(portraits);
   hud.appendChild(top);
 
-  // log
+  // log — pin to the newest line so the player always sees what just happened
   const log = div('hud-log');
   for (const line of combat.log.slice(-50)) {
-    log.appendChild(h('div', 'log-line', line));
+    log.appendChild(h('div', logLineClass(line), line));
   }
   hud.appendChild(log);
+  pinHudLog(log);
 
   // unit panel
   const panel = div('hud-panel');
@@ -1366,6 +1367,21 @@ function buildHud(cs) {
   const bar = div('hud-actions');
   hud.appendChild(bar);
   buildActionBar(bar);
+}
+
+function logLineClass(line) {
+  const s = String(line || '');
+  if (s.startsWith('⚔ Initiative') || s.startsWith('— Floor') || s.startsWith('Turn order:')) return 'log-line log-init';
+  if (s.includes(' — ') && s.includes(' DEX')) return 'log-line log-init';
+  if (s.startsWith('AMBUSH')) return 'log-line log-warn';
+  return 'log-line';
+}
+
+function pinHudLog(logEl) {
+  if (!logEl) return;
+  const pin = () => { logEl.scrollTop = logEl.scrollHeight; };
+  pin();
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(pin);
 }
 
 function currentPlayerUnit() {

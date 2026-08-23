@@ -32,7 +32,7 @@ const Run = await import('../src/game/run.js');
 const Combat = await import('../src/5e/combat.js');
 const Actions = await import('../src/5e/combat_actions.js');
 const { makeRng } = await import('../src/rng.js');
-const { createCharacter, levelUpCharacter } = await import('../src/5e/rules.js');
+const { createCharacter, levelUpCharacter, grantFeat, mod } = await import('../src/5e/rules.js');
 const { performAction } = await import('../src/5e/turn.js');
 const { RACES } = await import('../src/data/races.js');
 const { CLASS_MAP } = await import('../src/data/classes.js');
@@ -254,6 +254,60 @@ function mkBattle(units) {
   assert(hero.level === 3, `Veteran's Manual should start the run at 3 (got ${hero.level})`);
   assert(hero.classLevel === 3, `classLevel should match at 3 (got ${hero.classLevel})`);
   step("persistent bonus applies AFTER the reset: run starts at 3, not 6");
+}
+
+// ============ 5. INITIATIVE LOG + AUTO-SCROLL ============
+{
+  const rng = makeRng(4242);
+  const meta = { shards: 0, shopItems: {}, runs: 0, wins: 0, bestFloor: 0, deaths: 0, hero: null };
+  const fcls = CLASS_MAP.fighter;
+  const hero = createCharacter({ raceId: RACES[0].id, classId: 'fighter', name: 'InitHero', subclassId: 'champion', scoreAssign: Run.autoAssignScores(fcls, RACES[0], rng), level: 4, hero: true, rng });
+  meta.hero = hero;
+  const run = Run.newRun(meta, hero);
+  grantFeat(hero, 'alert');
+  hero.townBuffs = [{ id: 'test_init', name: 'Steady Hands', kind: 'initiative', value: 1 }];
+  run.location = LOCATION_MAP.tavern;
+  const combat = Combat.generateCombatMap(LOCATION_MAP.tavern, 3, rng, { revealed: true });
+  Combat.spawnEncounter(combat, Run.activeFighters(run), 3, rng, { initiativeBonus: 3 });
+
+  assert(combat.log.some(l => l.includes('Initiative')), 'floor start should log an Initiative header');
+  assert(combat.log.some(l => l.startsWith('\u2014 Floor 3')), 'floor start should log the floor banner');
+  assert(combat.log.some(l => l.startsWith('Turn order:')), 'floor start should log the turn order');
+
+  const initLines = combat.log.filter(l => l.includes(' DEX'));
+  assert(initLines.length === combat.units.length, `expected ${combat.units.length} initiative lines, got ${initLines.length}: ${combat.log.join(' | ')}`);
+  for (const u of combat.units) {
+    const needle = u.name + ' \u2014 ' + u.initiative + ' (';
+    const line = initLines.find(l => l.startsWith(needle));
+    assert(!!line, `initiative line missing for ${u.name} total ${u.initiative}: ${combat.log.join(' | ')}`);
+  }
+
+  const heroU = combat.units.find(u => u.char && u.char.hero);
+  const heroLine = combat.log.find(l => l.startsWith(heroU.name + ' \u2014 '));
+  assert(heroLine.includes('Alert'), `Alert feat should appear on the hero's roll: ${heroLine}`);
+  assert(heroLine.includes('Banner of Dawn'), `Banner of Dawn should appear on the party's roll: ${heroLine}`);
+  assert(heroLine.includes('blessing'), `town initiative blessing should appear: ${heroLine}`);
+  const dex = hero.abilities.DEX;
+  assert(heroU.initiative >= mod(dex) + 5 + 3 + 1, `hero initiative should include Alert+Banner+blessing (got ${heroU.initiative})`);
+
+  const enemy = combat.units.find(u => u.team === 'enemy');
+  const enemyLine = combat.log.find(l => l.startsWith(enemy.name + ' \u2014 '));
+  assert(enemyLine && !enemyLine.includes('Banner of Dawn'), `enemies must not get Banner of Dawn: ${enemyLine}`);
+  assert(enemyLine && !enemyLine.includes('Alert'), `enemies must not get Alert: ${enemyLine}`);
+  step('initiative rolls are logged with 5e breakdown at floor start');
+
+  Object.defineProperty(dom.window.HTMLElement.prototype, 'scrollHeight', {
+    configurable: true,
+    get() { return (this.className || '').includes('hud-log') ? 400 : 0; },
+  });
+  ui.setG({ meta, hero, run, combat });
+  ui.combatScreen();
+  const logEl = document.querySelector('.hud-log');
+  assert(!!logEl, 'combat HUD should render the log panel');
+  assert(logEl.textContent.includes('Initiative'), 'HUD log should show the Initiative header');
+  assert(logEl.textContent.includes(heroU.name), 'HUD log should show the hero initiative line');
+  assert(logEl.scrollTop === 400, `HUD log should auto-scroll to the bottom (scrollTop=${logEl.scrollTop})`);
+  step('combat log auto-scrolls to the newest line');
 }
 
 console.log('errors captured:', errors.length ? errors : 'none');

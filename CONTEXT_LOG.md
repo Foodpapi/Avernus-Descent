@@ -1,5 +1,5 @@
 # AVERNUS DESCENT — PROJECT CONTEXT LOG
-**Last updated:** 2026-08-23 (v=55 Magic Missile darts curve around intervening targets, per 5e)
+**Last updated:** 2026-08-23 (v=56 combat log shows initiative rolls at floor start + auto-scrolls)
 **Purpose:** This file is the complete hand-off document for continuing development.
 A new chat can restore full context by reading this file (it lives in the workspace at
 `/home/user/avernus-descent/CONTEXT_LOG.md`). Keep it updated at the end of every workstream.
@@ -43,7 +43,7 @@ preview and reports bugs with exact details (tile coordinates, spells, classes).
 
 ## 3. Architecture (exact file map)
 
-- `index.html` — only file with version stamp; `<script type="module" src="src/main.js?v=55"></script>` (**currently v=55** — bump each ship).
+- `index.html` — only file with version stamp; `<script type="module" src="src/main.js?v=56"></script>` (**currently v=56** — bump each ship).
 - `style.css` — theme + `#sound-toggle` (mute button, fixed top-right, M key).
 - `tools/serve.js` — static server on port 8080, binds 0.0.0.0, sends `Cache-Control: no-store,
   no-cache, must-revalidate`; MIME map includes `.ogg/.mp3/.wav/.m4a/.flac` audio types (added in
@@ -114,7 +114,7 @@ preview and reports bugs with exact details (tile coordinates, spells, classes).
     hide helpers (`seesClearly`, `whoCanSee` racial-aware, `whoCanHear` vs Passive Perception,
     `hasNaturallyStealthy` / `hasMaskOfTheWild`, `isObscuredByLargerCreature`, `isLightlyObscuredByNature`,
     `isHiddenUnit`, `sightOverlayTiles`, `HEARING_RANGE=12`), `generateCombatMap` (18x12, elevation plateaus, hazards; scattered obstacles stamp HP), `spawnEncounter` (boss CR cap
-    `crCap = 1.5*floor - 1`; boss `maxHp*1.5`), `attackRoll` (adv/dis, Halfling reroll 1s, Lucky
+    `crCap = 1.5*floor - 1`; boss `maxHp*1.5`; logs initiative via `logInitiativeRolls`), `attackRoll` (adv/dis, Halfling reroll 1s, Lucky
     reroll ≤10 spending luck), `pushPopup`, `pushFx`, `updateVision`. Combat object carries
     `locId`, `loc`, `floor`.
   - `combat_actions.js` — `applyDamage` (resist/vuln/immune; Elemental Adept pierces matching
@@ -297,7 +297,7 @@ preview and reports bugs with exact details (tile coordinates, spells, classes).
 2. Run the **full battery** (below) — all must exit 0. Reinstall jsdom first if the suites fail
    with `ERR_MODULE_NOT_FOUND: Cannot find package 'jsdom'` → `npm install jsdom@24 --no-audit
    --no-fund` (jsdom does NOT persist across turns; this is expected nearly every turn).
-3. Bump `index.html` version stamp (`?v=N` → `?v=N+1`). Currently v=55 → next is v=56.
+3. Bump `index.html` version stamp (`?v=N` → `?v=N+1`). Currently v=56 → next is v=57.
 4. `node tools/build.js` (regenerates dist/; it also runs a 40-battle headless sim).
 5. Restart server if dead (server processes do NOT persist across turns): use the process tool,
    cwd `/home/user/avernus-descent`, command `node tools/serve.js`, port 8080. Kill old:
@@ -359,7 +359,9 @@ codes matter. Do NOT run suites through `headless.js` — that file is its own s
 
 ## 10. Current State / Next Steps
 
-- **Where we are:** **v=55** — Magic Missile darts are guided: they no longer get intercepted by a
+- **Where we are:** **v=56** — combat log now prints every initiative roll (d20 + DEX + bonuses) at
+  the start of each floor and auto-scrolls to the newest line (see section 10.5). Previous: **v=55** —
+  Magic Missile darts are guided: they no longer get intercepted by a
   body/object on the line (per 5e RAW) and visibly curve around whatever stands between caster and
   the chosen target (see section 10.4). Previous: v=54 object art floats at true aspect, bilinearly
   smoothed (section 10.3).
@@ -441,7 +443,7 @@ codes matter. Do NOT run suites through `headless.js` — that file is its own s
   non-darkvision.
 - **Expected next requests:** play-test bugs (exact tile coords / spells / classes), polish, sound
   or art drops, or class features for rogue/ranger. Follow the ritual + conventions. Next cache
-  stamp is **v=56**.
+  stamp is **v=57**.
 - **When the user drops sound files:** run `node tools/check_sounds.mjs` to confirm coverage;
   remind them to hard-refresh so the 404 cache clears.
 - **End of every workstream:** update THIS file (date + version bump + what changed), then ship.
@@ -482,12 +484,30 @@ codes matter. Do NOT run suites through `headless.js` — that file is its own s
 - **Tests:** `tools/projectile_test.mjs` sections 11–12: darts hit the chosen target while an ally + crate (section 11) or an enemy (section 12) stands in the line — no friendly fire, no object damage, no intercept log, and the FX path starts at the caster, ends at the target, and avoids the bodies on the line; a clear line stays a straight 2-point path. Full battery green (29 suites + headless).
 - Cache stamp is now **v=55**.
 
+## 10.5 Combat log: initiative rolls + auto-scroll — v=56 (2026-08-23)
+
+- The right-hand combat log showed turn-by-turn action but never the Dexterity checks that set
+  turn order, and `buildHud` rebuilt `.hud-log` from scratch at `scrollTop = 0`, so new lines
+  piled up off-screen at the bottom.
+- **Changes:**
+  - `spawnEncounter` now records each unit's d20, DEX mod, Alert (+5), Banner of Dawn (+3, party
+    only), and town initiative blessings, then writes them to `combat.log` in turn order:
+    `Name — 17 (14 + 3 DEX + 5 Alert)`. A floor banner and `Turn order: A → B → C` wrap the block.
+    Surprise still appends the existing AMBUSH line after that.
+  - Banner of Dawn no longer leaked onto enemy rolls (item text is party-only).
+  - `buildHud` styles those lines (`.log-init` gold, `.log-warn` for ambush) and pins
+    `.hud-log` to `scrollHeight` on every rebuild (sync + rAF) so the newest event is always visible.
+- **Tests:** `tools/fixes_test.mjs` section 5 — every unit has a breakdown line matching
+  `u.initiative`; Alert/Banner/blessing appear on the hero and not on enemies; the HUD log
+  contains the header and `scrollTop` is pinned to the bottom.
+- Cache stamp is now **v=56**.
+
 ## 11. How to Resume in a New Chat
 
 Start a new conversation and say something like:
 
 "Continue Avernus Descent at `/home/user/avernus-descent`. Read CONTEXT_LOG.md first.
-Latest shipped work is **v=55** (Magic Missile darts are guided — they curve around intervening
+Latest shipped work is **v=56** (combat log prints initiative + auto-scrolls). Previous: **v=55** (Magic Missile darts are guided — they curve around intervening
 creatures/objects and always hit the chosen target, per 5e). Stay ready for the next play-test bug or polish request."
 
 The workspace (including this file and `.git`) persists across chats. GitHub
@@ -498,4 +518,6 @@ Battery (29): `meta_test dom_test flow_test inspect_test radial_test economy_tes
 popup_test reaction_test campfire_test features_test console_test fixes_test spellfx_test
 gear_test walk_test sheetclick_test feats_test asset_test loading_test layering_test hex_test
 sounds_test moonbeam_test projectile_test hide_test breath_test playermove_test` + `headless.js`.
+ `headless.js`.
+ermove_test` + `headless.js`.
  `headless.js`.
