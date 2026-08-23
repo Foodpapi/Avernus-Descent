@@ -165,8 +165,30 @@ export function drawTile(tile, loc) {
     }
   }
 
+  // Pre-compute object-art path so both the full-tile (ground) branch and the
+  // procedural branch can float it on top. Floating at true aspect ratio keeps
+  // a 1600×1600 source PNG bilinearly smoothed onto a ~30–50px sprite instead
+  // of being crushed into the 28×28 tile cell.
+  const objPath = tile.obstacle && tile.obstacle !== 'wall' ? `objects/${tile.obstacle}.png` : null;
+  const objArt = objPath ? getCached(objPath) : null;
+  function buildObjectSprite() {
+    if (!objArt) return null;
+    const ob = OBSTACLES[tile.obstacle] || {};
+    const odims = objectArtCanvas(objArt, objectDisplayWidth(ob));
+    const objCanvas = makeCanvas(odims.cw, odims.ch);
+    const objCtx = objCanvas.getContext('2d');
+    drawObjectArt(objCtx, objArt, odims.cw, odims.ch);
+    objCanvas._isArt = true;
+    objCanvas._dispW = odims.w;
+    objCanvas._dispH = odims.h;
+    objCanvas._hasArt = true;
+    return objCanvas;
+  }
+
   if (hasReplacement) {
-    // generated full-tile art: draw ONLY the art (placeholder fully removed)
+    // generated full-tile art: draw ONLY the art (placeholder fully removed).
+    // Object art (if any) is rendered FLOATING at its true aspect ratio on top
+    // of the ground tile, the same way unit art floats over the tile.
     const c2 = makeCanvas(TILE_SIZE, TILE_SIZE);
     const ctx2 = c2.getContext('2d');
     ctx2.imageSmoothingEnabled = false;
@@ -174,21 +196,32 @@ export function drawTile(tile, loc) {
       const img = getCached(p);
       if (img) drawImageCover(ctx2, img, 0, 0, TILE_SIZE, TILE_SIZE);
     }
-    overlayPaths(ctx2, overlayOnly, TILE_SIZE, TILE_SIZE);
+    // hazard overlays first (composite at TILE_SIZE)
+    const hazardOverlays = overlayOnly.filter(p => !p.startsWith('objects/'));
+    overlayPaths(ctx2, hazardOverlays, TILE_SIZE, TILE_SIZE);
     c2._hasArt = true;
+    // If there's ALSO object art, float it on top of the ground art.
+    const objSprite = buildObjectSprite();
+    if (objSprite) c2._objSprite = objSprite;
     cache.set(key, c2);
     return c2;
   }
 
   // procedural base — but generated OBJECT art still replaces the procedural
-  // object sprite (no double-drawing), and hazard art composites on top
-  const objPath = tile.obstacle && tile.obstacle !== 'wall' ? `objects/${tile.obstacle}.png` : null;
-  const objArt = objPath ? getCached(objPath) : null;
+  // object sprite (no double-drawing), and hazard art composites on top.
+  // Object art is rendered FLOATING at its true aspect ratio (the same approach
+  // unit art uses) so a 1600×1600 source PNG is bilinearly smoothed onto a
+  // ~40–50px sprite canvas instead of being crushed into the 28×28 tile cell.
   if (objArt) {
-    drawImageCover(ctx, objArt, 0, 0, TILE_SIZE, TILE_SIZE);
+    // hazard overlays (fire/lava/brambles/grease) still composite at TILE_SIZE
+    if (overlayPaths(ctx, overlayOnly.filter(p => p !== objPath), TILE_SIZE, TILE_SIZE)) c._hasArt = true;
+    c._hasArt = true;
+    // Float the object sprite on top of the base tile.
+    c._objSprite = buildObjectSprite();
+    cache.set(key, c);
+    return c;
   }
-  if (overlayPaths(ctx, overlayOnly.filter(p => p !== objPath), TILE_SIZE, TILE_SIZE)) c._hasArt = true;
-  if (objArt) c._hasArt = true;
+  if (overlayPaths(ctx, overlayOnly, TILE_SIZE, TILE_SIZE)) c._hasArt = true;
   cache.set(key, c);
   return c;
 }
@@ -496,6 +529,66 @@ export const UNIT_DISP_W = { tiny: 18, small: 21, medium: 24, large: 31, huge: 3
 // Generated art is rendered into an internally 2× canvas so large AI images
 // keep far more detail when they hit the screen.
 export const UNIT_ART_RES = 2;
+
+// ============================== OBJECT SPRITES ==============================
+// Object art (objects/<name>.png) is rendered FLOATING at its true aspect
+// ratio, bilinearly smoothed, the same way unit art is — so a 1600×1600 source
+// PNG isn't crushed into a 28×28 tile cell. The renderer reads `_objSprite` on
+// the base tile canvas and composites it bottom-anchored to the tile.
+//
+// Display width per "visual size" of the object, keyed by sprite id. Grouped
+// by perceived size in the 5e world: small clutter (bones, flowers, vine),
+// ordinary props (table, crate, chair), and major landmarks (arch, fountain,
+// hearth, sarcophagus, statue, pillar, rift). Tall caps mirror the unit caps
+// so adjacent-row objects don't totem-stack.
+export const OBJECT_DISP_W = {
+  // small clutter — ~20px display
+  bone_pile: 20, flower: 20, vine: 18, rope: 22, log: 22, spike: 22, chain: 24,
+  brazier: 26, mast: 22, cart: 28,
+  // ordinary props — ~28–34px
+  table: 30, chair: 26, crate: 30, barrel: 28, rubble: 28, rock: 28, stump: 28,
+  bush: 30, mushroom: 28, cannon: 32, gravel: 30, house: 32, statue: 34,
+  // major landmarks — ~40–50px
+  boulder: 40, pillar: 34, fountain: 46, hearth: 44, sarcophagus: 44, arch: 50,
+  rift: 50, stone_circle: 40, well: 36,
+  // default
+  default: 30,
+};
+export const OBJECT_ART_MAX_H = { 18: 1.6, 20: 1.7, 22: 1.7, 24: 1.8, 26: 1.8, 28: 1.8, 30: 1.9, 32: 1.9, 34: 2.0, 36: 2.0, 40: 2.1, 44: 2.2, 46: 2.3, 50: 2.4 };
+
+export function objectDisplayWidth(ob) {
+  const spriteId = (ob && ob.sprite) || (ob && ob.id) || 'default';
+  return OBJECT_DISP_W[spriteId] || OBJECT_DISP_W.default;
+}
+
+// Canvas dimensions for an object art sprite. Same logic as unitArtCanvas
+// (trim padding, fit to the display width, cap the height by sprite size).
+export function objectArtCanvas(art, sizeW) {
+  const bounds = trimBounds(art);
+  const srcW = bounds ? bounds.w : (art.naturalWidth || art.width || 1);
+  const srcH = bounds ? bounds.h : (art.naturalHeight || art.height || 1);
+  const ratio = srcH / Math.max(1, srcW);
+  const capMult = OBJECT_ART_MAX_H[sizeW] || 1.8;
+  const h = Math.max(sizeW, Math.min(Math.round(sizeW * capMult), Math.round(sizeW * ratio)));
+  return { w: sizeW, h, res: UNIT_ART_RES, cw: sizeW * UNIT_ART_RES, ch: h * UNIT_ART_RES, bounds };
+}
+
+// Draw object art with PERFECT aspect (contain), bottom-anchored, smooth.
+function drawObjectArt(ctx2, art, cw, ch) {
+  const bounds = trimBounds(art);
+  const srcW = bounds ? bounds.w : (art.naturalWidth || art.width || cw);
+  const srcH = bounds ? bounds.h : (art.naturalHeight || art.height || ch);
+  const s = Math.min(cw / srcW, ch / srcH);
+  const dw = srcW * s, dh = srcH * s;
+  const dx = (cw - dw) / 2;
+  const dy = ch - dh; // feet (base) sit on the canvas bottom edge
+  const smooth = s < 0.75;
+  ctx2.imageSmoothingEnabled = smooth;
+  if (smooth && ctx2.imageSmoothingQuality !== undefined) ctx2.imageSmoothingQuality = 'high';
+  if (bounds) ctx2.drawImage(art, bounds.x, bounds.y, bounds.w, bounds.h, dx, dy, dw, dh);
+  else ctx2.drawImage(art, dx, dy, dw, dh);
+  ctx2.imageSmoothingEnabled = false;
+}
 
 export function unitDisplayWidth(u) {
   const char = u && u.char;
