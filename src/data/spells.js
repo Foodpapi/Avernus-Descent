@@ -42,7 +42,7 @@ export const SPELLS = [
   // ---------------- 1ST LEVEL ----------------
   { id: 'magic_missile', name: 'Magic Missile', level: 1, school: 'Evocation', castTime: 'action', range: 12, mode: 'ranged',
     fx: 'magic_missile', dmg: '3d4+3', dmgType: 'force', classes: ['sorcerer', 'wizard'],
-    desc: 'Three darts of force strike unerringly. No attack roll, no save. +1 dart per spell level above 1st.' },
+    desc: 'Three darts of force strike unerringly, curving around whatever stands in the way. No attack roll, no save. +1 dart per spell level above 1st.' },
   { id: 'burning_hands', name: 'Burning Hands', level: 1, school: 'Evocation', castTime: 'action', range: 0, mode: 'cone', coneSize: 3,
     save: 'DEX', halfOnSave: true, dmg: '3d6', dmgType: 'fire', classes: ['sorcerer', 'wizard'],
     desc: 'A sheet of flame erupts in a 3-tile cone. DEX save for half. +1d6 per level above 1st.' },
