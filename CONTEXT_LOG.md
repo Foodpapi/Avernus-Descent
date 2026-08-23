@@ -1,5 +1,5 @@
 # AVERNUS DESCENT — PROJECT CONTEXT LOG
-**Last updated:** 2026-08-22 (v=53 paced combat movement)
+**Last updated:** 2026-08-23 (v=54 object art float at true aspect, bilinearly smoothed, rebased on v=53)
 **Purpose:** This file is the complete hand-off document for continuing development.
 A new chat can restore full context by reading this file (it lives in the workspace at
 `/home/user/avernus-descent/CONTEXT_LOG.md`). Keep it updated at the end of every workstream.
@@ -43,7 +43,7 @@ preview and reports bugs with exact details (tile coordinates, spells, classes).
 
 ## 3. Architecture (exact file map)
 
-- `index.html` — only file with version stamp; `<script type="module" src="src/main.js?v=53"></script>` (**currently v=53** — bump each ship).
+- `index.html` — only file with version stamp; `<script type="module" src="src/main.js?v=54"></script>` (**currently v=54** — bump each ship).
 - `style.css` — theme + `#sound-toggle` (mute button, fixed top-right, M key).
 - `tools/serve.js` — static server on port 8080, binds 0.0.0.0, sends `Cache-Control: no-store,
   no-cache, must-revalidate`; MIME map includes `.ogg/.mp3/.wav/.m4a/.flac` audio types (added in
@@ -293,7 +293,7 @@ preview and reports bugs with exact details (tile coordinates, spells, classes).
 2. Run the **full battery** (below) — all must exit 0. Reinstall jsdom first if the suites fail
    with `ERR_MODULE_NOT_FOUND: Cannot find package 'jsdom'` → `npm install jsdom@24 --no-audit
    --no-fund` (jsdom does NOT persist across turns; this is expected nearly every turn).
-3. Bump `index.html` version stamp (`?v=N` → `?v=N+1`). Currently v=53 → next is v=54.
+3. Bump `index.html` version stamp (`?v=N` → `?v=N+1`). Currently v=54 → next is v=55.
 4. `node tools/build.js` (regenerates dist/; it also runs a 40-battle headless sim).
 5. Restart server if dead (server processes do NOT persist across turns): use the process tool,
    cwd `/home/user/avernus-descent`, command `node tools/serve.js`, port 8080. Kill old:
@@ -355,7 +355,7 @@ codes matter. Do NOT run suites through `headless.js` — that file is its own s
 
 ## 10. Current State / Next Steps
 
-- **Where we are:** **v=50** — title music boot fix (root cause in section 3 audio.js note).
+- **Where we are:** **v=54** — object art floats at true aspect, bilinearly smoothed (see section 10.3).
   The user dropped `assets/sounds/music/title.mp3`; SFX played but the title track stayed
   silent. Cause: `titleScreen()` → `screen('title')` → `Audio.setScene('title')` runs at boot,
   BEFORE the AudioContext exists (it is created on the first gesture). The old
@@ -434,7 +434,7 @@ codes matter. Do NOT run suites through `headless.js` — that file is its own s
   non-darkvision.
 - **Expected next requests:** play-test bugs (exact tile coords / spells / classes), polish, sound
   or art drops, or class features for rogue/ranger. Follow the ritual + conventions. Next cache
-  stamp is **v=54**.
+  stamp is **v=55**.
 - **When the user drops sound files:** run `node tools/check_sounds.mjs` to confirm coverage;
   remind them to hard-refresh so the 404 cache clears.
 - **End of every workstream:** update THIS file (date + version bump + what changed), then ship.
@@ -454,12 +454,19 @@ codes matter. Do NOT run suites through `headless.js` — that file is its own s
 - Teleport spells (including **Misty Step**) still use their normal immediate teleport behavior; only standard walking is paced.
 - Cache stamp is now **v=53**.
 
+## 10.3 Object art floats at true aspect, bilinearly smoothed — v=54 (2026-08-23)
+
+- Object art (`boulder`, `arch`, `fountain`, `hearth`, `sarcophagus`, `rift`, etc.) was being crushed into a 28×28 tile canvas and then upscaled to ~56×56 on screen, making the user's 1600×1600 source PNGs look pixelated.
+- Now, object art is rendered into a **2× internal canvas at its TRUE aspect ratio** (mirroring the unit-art system), bottom-anchored to the tile, and **bilinearly smoothed**. The combat `render()` and `renderWalk()` both read `_objSprite` off the base tile canvas and composite it on top with `imageSmoothingEnabled = true`.
+- **Display widths** are sized by visual prominence (same shape as `UNIT_DISP_W`): small clutter ~20px, ordinary props ~28–34px, major landmarks ~40–50px (`arch=50, fountain=46, hearth=44, boulder=40, table=30`, etc.). `OBJECT_ART_MAX_H` (size-aware height caps) so adjacent-row objects don't totem-stack.
+- Cache stamp is now **v=54**.
+
 ## 11. How to Resume in a New Chat
 
 Start a new conversation and say something like:
 
 "Continue Avernus Descent at `/home/user/avernus-descent`. Read CONTEXT_LOG.md first.
-Latest shipped work is **v=53** (paced combat movement). Stay ready for the next play-test bug or polish request."
+Latest shipped work is **v=54** (object art floats at true aspect, bilinearly smoothed). Stay ready for the next play-test bug or polish request."
 
 The workspace (including this file and `.git`) persists across chats. GitHub
 https://github.com/Foodpapi/Avernus-Descent `main` is at `65d5f03` (full game through v=44).

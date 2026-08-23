@@ -902,7 +902,23 @@ export function renderWalk() {
       const ground = loc.ground[(x * 7 + y * 13) % loc.ground.length];
       const tile = { ground, obstacle: t.obstacle, elevation: 0, hazard: null };
       const sprite = drawTile(tile, loc);
-      ctx.drawImage(sprite, x * WALK_TILE, y * WALK_TILE);
+      const baseX = x * WALK_TILE, baseY = y * WALK_TILE;
+      if (sprite._hasArt) ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(sprite, baseX, baseY);
+      if (sprite._hasArt) ctx.imageSmoothingEnabled = false;
+      // Object art that was drawn FLOATING (units-style) is stashed on the
+      // base tile canvas as `_objSprite`. Composite it on top at its true
+      // aspect, bottom-anchored to the tile, with bilinear smoothing.
+      if (sprite._objSprite && sprite._objSprite._isArt) {
+        const obj = sprite._objSprite;
+        const ow = obj._dispW || obj.width;
+        const oh = obj._dispH || obj.height;
+        const ox = baseX + (WALK_TILE - ow) / 2;
+        const oy = baseY + WALK_TILE - oh;
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(obj, ox, oy, ow, oh);
+        ctx.imageSmoothingEnabled = false;
+      }
     }
   }
   // hero
@@ -2501,6 +2517,19 @@ function render() {
       if (sprite._hasArt) ctx.imageSmoothingEnabled = true;
       ctx.drawImage(sprite, dx, dy, TILE_SIZE * scale, TILE_SIZE * scale);
       if (sprite._hasArt) ctx.imageSmoothingEnabled = false;
+      // Object art that was drawn FLOATING (units-style) is stashed on the
+      // base tile canvas as `_objSprite`. Composite it on top at its true
+      // aspect, bottom-anchored to the tile, with bilinear smoothing.
+      if (sprite._objSprite && sprite._objSprite._isArt) {
+        const obj = sprite._objSprite;
+        const ow = (obj._dispW || obj.width) * scale;
+        const oh = (obj._dispH || obj.height) * scale;
+        const ox = dx + (TILE_SIZE * scale - ow) / 2;
+        const oy = dy + TILE_SIZE * scale - oh;
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(obj, ox, oy, ow, oh);
+        ctx.imageSmoothingEnabled = false;
+      }
       if (!t.visible && !combat.revealed) {
         ctx.fillStyle = 'rgba(8,8,16,0.55)';
         ctx.fillRect(dx, dy, TILE_SIZE * scale, TILE_SIZE * scale);
