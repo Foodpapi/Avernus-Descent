@@ -20,6 +20,10 @@ const SKIP = [
   /^assets\/preview.*\.html$/,
   /^assets\/sounds\/.*\.zip$/,
   /^assets\/units\/.*_preview\.png$/,
+  // Source art archives / references: the game reads the extracted sheets.
+  /^src\/data\/.*\.zip$/,
+  /^src\/data\/build\.png$/,
+  /^src\/data\/reference\.png$/,
 ];
 const shouldCopy = (src) => {
   const rel = path.relative(root, src).split(path.sep).join('/');

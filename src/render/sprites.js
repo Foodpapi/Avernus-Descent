@@ -639,6 +639,30 @@ function drawUnitArt(ctx2, art, cw, ch) {
   ctx2.imageSmoothingEnabled = false;
 }
 
+// Trimmed, aspect-correct portrait canvas for menus (race/class cards).
+// Source art is often a multi-megapixel PNG with huge transparent padding, so
+// downscale to a small scratch canvas first: trimming then scans ~50k pixels
+// instead of millions, and the result still looks crisp at menu sizes.
+export function portraitCanvas(img, sizeW = 80) {
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  if (!iw || !ih) return null;
+  const maxSide = 240;
+  const s = Math.min(1, maxSide / Math.max(iw, ih));
+  const sw = Math.max(1, Math.round(iw * s));
+  const sh = Math.max(1, Math.round(ih * s));
+  const scratch = makeCanvas(sw, sh);
+  const sctx = scratch.getContext('2d');
+  if (!sctx) return null;
+  sctx.drawImage(img, 0, 0, sw, sh);
+  const dims = unitArtCanvas(scratch, sizeW);
+  const c = makeCanvas(dims.cw, dims.ch);
+  const ctx2 = c.getContext('2d');
+  if (!ctx2) return null;
+  drawUnitArt(ctx2, scratch, dims.cw, dims.ch);
+  return c;
+}
+
 export function drawUnitSprite(u, opts = {}) {
   const char = u.char;
   const isMonster = !!char.stats;

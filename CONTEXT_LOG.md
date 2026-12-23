@@ -546,20 +546,124 @@ codes matter. Do NOT run suites through `headless.js` — that file is its own s
   (a duplicate of the already-merged breath-weapon work).
 - **Cache stamp:** `index.html` now requests `src/main.js?v=57`; hard-refresh after deploying.
 
+## 10.7 Character-creation portraits — v=58 (2026-12-23)
+
+- The race, subrace, class and specialization cards on the creation screen now show portrait
+  art instead of text-only boxes. It reuses the existing unit art: `units/race_{family}_fighter.png`
+  for races (9 families) and `units/class_{class}.png` for classes (12 classes); no new assets or
+  dependencies.
+- The raw PNGs are multi-megapixel images with huge transparent padding, so `portraitCanvas()`
+  in `src/render/sprites.js` downscales to a small scratch canvas first, trims the alpha bounds,
+  and draws the result at 2× resolution with the same aspect-preserving, bottom-anchored logic as
+  combat sprites. `cardArt()` in `src/ui.js` is decorative (`aria-hidden`), loads the image, and
+  silently drops the frame if the art is missing or canvas is unavailable.
+- Styling in `style.css`: framed portrait area with an ember radial gradient and inner vignette,
+  hover zoom, gold glow on the selected card, and a `prefers-reduced-motion` fallback.
+- Full battery green (31 suites + headless). Cache stamp is now **v=58**; hard-refresh to see it.
+
+## 10.8 BG3-style 2D appearance editor — v=59 (2026-12-23)
+
+- **New module `src/render/appearance.js`:** a layered paper-doll portrait renderer (skin, eyes,
+  eye shape, face shape, nose, body type, height, facial hair, horns, hair) drawn with plain
+  canvas paths in a fixed 220×300 design space. Race-specific data drives skin palettes, ear
+  shapes, scales, tusks, beard/horn availability and the hair label (dragonborn grow crests).
+- **972 generated hairstyles** (108 per race × 9 races), not a downloaded pack: each style is a
+  base silhouette (crop, bob, long, waves, ponytail, twin tails, bun, topknot, braids, mohawk,
+  curls, side-swept) crossed with 9 variants (bangs, length, volume, braid/beads/ornament), with
+  race-specific catalogs and stable ids. No external assets or licensing needed.
+- **Creation screen:** a “visage” strip under the step pills shows a live mini portrait and a
+  summary; **✨ Customize Appearance** opens the mirror overlay with a large live preview,
+  randomize/reset, colour swatches, shape chips, and a 108-style thumbnail gallery per race.
+  The chosen appearance is stored on the hero (`hero.appearance`) and survives run resets.
+- **Styling:** new look-strip/mirror CSS, scrollable option columns, selected-state glows,
+  responsive single-column layout under 760 px.
+- **Tests:** new `tools/appearance_test.mjs` (catalog integrity for every race, portrait draw
+  smoke test, full mirror flow and persistence) is part of `npm test`; full battery green
+  (32 suites + headless). Cache stamp is **v=59**; hard-refresh to see it.
+
+## 10.9 Anime (Toriyama-inspired) portrait pass — v=60 (2026-12-23)
+
+- Reworked the procedural portrait renderer in `src/render/appearance.js` toward a
+  Dragon Ball / Chrono Trigger feel: bold ink outlines on face, hair, horns and body; large
+  expressive eyes with layered irises, thick tapered upper lids, outer lash tips, lower lids,
+  creases and two catchlights; tapered expressive brows; a small anime nose wedge + bridge
+  highlight; a wide confident smirk with lower-lip tone.
+- Cel shading: a hard-edged shadow on the lit-from-top-left side of the face, forehead/cheek
+  highlight, neck shadow, fabric folds and shoulder highlights.
+- Hair: the cap silhouette is now a jagged clump-by-clump dome (more spikes with volume),
+  with clipped inner strand lines and a glossy highlight band. Chunkier bangs come from the
+  hairline shape itself rather than scratchy overlaid strokes.
+- All 972 style combinations benefit; no new assets or dependencies.
+- Full battery green (32 suites + headless). Cache stamp is **v=60**; hard-refresh.
+
+## 10.10 Pre-made hair sprites (DiceBear Lorelei, CC0) — v=61 (2026-12-23)
+
+- Spriters Resource is unreachable from this environment (Cloudflare challenge in curl, the
+  in-app browser and the user's Brave; the Internet Archive is offline), and the only reachable
+  hair pack on OpenGameArt was 16×18 pixel art that does not fit the portrait style.
+- Replaced with an accessible, properly licensed source: **DiceBear "Lorelei"** hair by Lisa
+  Wischofsky (design CC0 1.0) / DiceBear code (MIT). 48 pre-made vector hair variants were
+  extracted from the source into `src/render/lorelei_hair.js` (geometry only; recolored at draw
+  time), with a provenance/license header.
+- `src/render/appearance.js` now appends the 48 sprites to every race's catalog (156 styles per
+  race, 1404 total) and renders them with `Path2D` through the same back/front layering as the
+  procedural hair. Alignment is head-relative (`premadeTransform`), so the same code works for
+  the full portrait and the gallery thumbnails; environments without `Path2D` (jsdom) simply
+  skip the sprite layer.
+- Full battery green (32 suites + headless). Cache stamp is **v=61**; hard-refresh.
+
+## 10.11 MapleStory hair sheet replaces the generated styles — v=62 (2026-12-23)
+
+- The user supplied a MapleStory hair sheet at `src/data/mshair.png` (835×1726, 10×21 grid,
+  206 sprites). `src/render/mshair.js` slices it at runtime: each cell is copied to an
+  offscreen canvas, the blue grid and the baked-in face/neck skin are keyed out (plus a 2px
+  dilation to remove the face outline), and the hair is cached per cell.
+- Sprites are aligned to our portrait head by mapping the sheet's face oval width onto our head
+  width, so the hole in the hair sits exactly over our face at any size (portrait and gallery
+  thumbnails). Hair recolouring uses a canvas `color` blend masked back to the hair alpha, so
+  the sheet's shading survives while the chosen hair colour applies.
+- **All procedural hair styles were removed** (`HAIR_BASES`/`HAIR_VARIANTS`, the lock/cap
+  drawing code) together with the temporary DiceBear Lorelei set; the catalog is now the 206
+  sheet styles per race (1854 total). The appearance editor, race-specific options and the rest
+  of the paper doll are unchanged.
+- Degrades gracefully where canvas pixel access or image loading is unavailable (jsdom):
+  the hair layer is skipped and the head/face still draws.
+- Full battery green (32 suites + headless). Cache stamp is **v=62**; hard-refresh.
+
+## 10.12 Full MapleStory chibi avatar — v=63 (2026-12-23)
+
+- **New asset pipeline:** `Body.zip` was extracted to `assets/body/` (221 white,
+  recolourable body parts: heads, torsos+legs, arms). `src/render/avatar.js` assembles them into
+  three body presets (Slim/Average/Broad) by anchoring the head to the shared face oval and
+  stacking the torso and mirrored arms; the white parts are recoloured with a multiply blend so
+  shading and outlines survive any skin tone.
+- **All layers now come from the supplied sheets:** eyes (150 pairs), outfits (tops, bottoms,
+  shoes from the 10-column sheet) and hair (206) are drawn in the same character frame, with the
+  baked-in blue grid borders keyed out. Hair recolouring still uses the colour blend.
+- **Appearance editor rebuilt:** body type, skin tone, eye gallery, hair gallery, hair colour,
+  and top/bottom/shoes galleries. The old procedural face shape/nose/height/facial hair/horns
+  controls were removed along with their drawing code; the portrait is now a full-body chibi in
+  the style of the reference art.
+- **Performance:** 400+ gallery thumbnails are painted lazily with IntersectionObserver, so
+  opening the mirror no longer blocks the main thread for seconds.
+- `src/data/build.png` is an unrelated isometric room sheet and was left untouched; build output
+  skips `src/data/*.zip` and the reference images.
+- Full battery green (32 suites + headless). Cache stamp is **v=63**; hard-refresh.
+
 ## 11. How to Resume in a New Chat
 
 Start a new conversation and say something like:
 
 "Continue Avernus Descent at `/home/user/avernus-descent`. Read CONTEXT_LOG.md first.
-Latest shipped work is **v=57** (optimization + correctness sweep). Previous: **v=56** (combat log prints initiative and auto-scrolls); **v=55** (Magic Missile darts are guided — they curve around intervening
+Latest shipped work is **v=63** (MapleStory chibi avatar). Previous: **v=62** (MapleStory hair sheet); **v=61** (pre-made CC0 hair sprites); **v=60** (anime/Toriyama portrait pass); **v=59** (BG3-style appearance editor); **v=58** (creation-screen portraits); **v=57** (optimization + correctness sweep); **v=56** (combat log prints initiative and auto-scrolls); **v=55** (Magic Missile darts are guided — they curve around intervening
 creatures/objects and always hit the chosen target, per 5e). Stay ready for the next play-test bug or polish request."
 
 The workspace (including this file and `.git`) persists across chats. GitHub
 https://github.com/Foodpapi/Avernus-Descent `main` is at `65d5f03` (full game through v=44).
 This handoff log update (now v=57) is newer than that commit.
 
-Battery (31): `meta_test dom_test flow_test inspect_test radial_test economy_test spellbook_test
+Battery (32): `meta_test dom_test flow_test inspect_test radial_test economy_test spellbook_test
 popup_test reaction_test campfire_test features_test console_test fixes_test spellfx_test
 gear_test walk_test sheetclick_test feats_test asset_test loading_test layering_test hex_test
 sounds_test moonbeam_test projectile_test hide_test breath_test playermove_test races_test
-check_hd` + `headless.js`.
+check_hd appearance_test` + `headless.js`.

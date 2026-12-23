@@ -11,6 +11,8 @@ import { FEATURE_DESCRIPTIONS, SUBCLASS_DESCRIPTIONS, STATUS_DESCRIPTIONS, ABILI
 import { HUB_MAP, CAMP_MAP, TOWN_MAP } from './data/hub.js';
 import { createWalk, addNpc, isWalkable, tryMove as walkTryMove, npcAt, npcNear, findWalkPath, findWalkPathToNpc } from './game/walk.js';
 import { onAssetsChanged, preloadAll, hasUncachedAssets } from './render/assets.js';
+import { portraitCanvas } from './render/sprites.js';
+import { SKIN_TONES, HAIR_COLORS, BODY_PRESETS, EYE_STYLES, OUTFIT_GROUPS, raceStyle, hairStylesFor, defaultAppearance, randomAppearance, drawPortrait, drawHairThumb, drawEyeThumb, drawOutfitThumb, appearanceSummary } from './render/appearance.js';
 import { LOCATIONS, LOCATION_MAP, OBSTACLES, obstacleBlocksProjectile } from './data/locations.js';
 import { FEATS, FEAT_MAP, ELEMENT_CHOICES } from './data/feats.js';
 import { drawTile, drawUnitSprite, TILE_SIZE, SPRITE_W, SPRITE_H } from './render/sprites.js';
@@ -85,6 +87,34 @@ function div(cls, ...children) {
 }
 
 function h(tag, cls, text) { return el(tag, cls, text); }
+
+// Portrait art for a creation card (race/class pickers). The image is
+// decorative: the card title already names it, and a missing PNG just removes
+// the frame instead of showing a broken-image icon.
+function cardArt(relPath) {
+  const wrap = div('card-art');
+  wrap.setAttribute('aria-hidden', 'true');
+  const img = el('img');
+  img.alt = '';
+  img.decoding = 'async';
+  img.style.display = 'none';
+  let settled = false;
+  const show = () => {
+    if (settled) return;
+    settled = true;
+    try {
+      const portrait = portraitCanvas(img, 80);
+      if (portrait) { wrap.innerHTML = ''; wrap.appendChild(portrait); return; }
+    } catch (e) { /* no canvas: drop the art */ }
+    wrap.remove();
+  };
+  img.addEventListener('load', show);
+  img.addEventListener('error', () => { settled = true; wrap.remove(); });
+  img.src = `assets/${relPath}`;
+  if (img.complete && img.naturalWidth) show();
+  wrap.appendChild(img);
+  return wrap;
+}
 
 export function toast(msg) {
   let t = $('#toast');
@@ -329,6 +359,7 @@ export function creationScreen() {
     variantFeatChoice: null,
     pendingFeat: null,
     scores: { STR: 0, DEX: 0, CON: 0, INT: 0, WIS: 0, CHA: 0 },
+    appearance: null,
     name: '',
   };
   renderCreation(state);
@@ -343,12 +374,19 @@ function renderCreation(state) {
   });
   root.appendChild(steps);
 
+  const lookRace = state.raceId ? (RACE_MAP[state.raceId].family || state.raceFamilyId || 'human') : null;
+  if (lookRace) {
+    if (!state.appearance) state.appearance = defaultAppearance(lookRace);
+    root.appendChild(lookStrip(state, lookRace));
+  }
+
   if (state.step === 0) {
     renderRaceStep(root, state);
   } else if (state.step === 1) {
     const grid = div('grid class-grid');
     for (const c of CLASSES) {
       const card = div('card' + (state.classId === c.id ? ' selected' : ''));
+      card.appendChild(cardArt(`units/class_${c.id}.png`));
       card.appendChild(h('div', 'card-title', c.name));
       card.appendChild(h('div', 'card-sub', `HD ${c.hdLabel || 'd' + c.hitDie} · Saves ${c.saves.join('/')}${c.spellAbility ? ` · ${c.spellAbility} caster` : ''}`));
       card.appendChild(h('div', 'card-desc', c.desc));
@@ -363,6 +401,7 @@ function renderCreation(state) {
     const grid = div('grid sub-grid');
     for (const [id, sub] of Object.entries(cls.subclasses)) {
       const card = div('card' + (state.subclassId === id ? ' selected' : ''));
+      card.appendChild(cardArt(`units/class_${cls.id}.png`));
       card.appendChild(h('div', 'card-title', sub.name));
       card.appendChild(h('div', 'card-desc', sub.desc));
       card.addEventListener('click', () => { state.subclassId = id; state.step = 3; state.scores = Run.heroScoreRecommendation(state.classId); renderCreation(state); });
@@ -435,6 +474,7 @@ function remainingScores(scores) {
 
 function selectPlayableRace(state, race) {
   state.raceId = race.id;
+  state.appearance = defaultAppearance(race.family || state.raceFamilyId || 'human');
   state.variantPhase = null;
   state.variantAsi = [];
   state.variantSkill = null;
@@ -464,6 +504,7 @@ function renderRaceStep(root, state) {
     const grid = div('grid sub-grid');
     for (const r of lineages) {
       const card = div('card' + (state.raceId === r.id ? ' selected' : ''));
+      card.appendChild(cardArt(`units/race_${family.id}_fighter.png`));
       card.appendChild(h('div', 'card-title', r.name));
       card.appendChild(h('div', 'card-sub', `Speed ${r.speed} ft · ${r.size}` + (r.darkvision ? ' · Darkvision' : '')));
       card.appendChild(h('div', 'card-desc', r.desc));
@@ -486,6 +527,7 @@ function renderRaceStep(root, state) {
   for (const fam of RACE_FAMILIES) {
     const subs = racesForFamily(fam.id);
     const card = div('card' + (state.raceFamilyId === fam.id ? ' selected' : ''));
+    card.appendChild(cardArt(`units/race_${fam.id}_fighter.png`));
     card.appendChild(h('div', 'card-title', fam.name));
     card.appendChild(h('div', 'card-sub', `Speed ${fam.speed} ft · ${fam.size}` + (fam.darkvision ? ' · Darkvision' : '') + (fam.lineageNote ? ` · ${fam.lineageNote}` : '')));
     card.appendChild(h('div', 'card-desc', fam.desc));
@@ -673,6 +715,233 @@ function renderVariantHumanStep(root, state) {
   root.appendChild(btn('← Back', () => { state.variantPhase = 'skill'; renderCreation(state); }));
 }
 
+// ---------------------------------------------------------------------------
+// Appearance editor (the "mirror" overlay)
+// ---------------------------------------------------------------------------
+function lookStrip(state, raceId) {
+  const row = div('look-strip');
+  const canvas = el('canvas', 'look-mini');
+  canvas.width = 132; canvas.height = 176;
+  const ctx = canvas.getContext('2d');
+  if (ctx) drawPortrait(ctx, canvas.width, canvas.height, state.appearance, raceId, { classId: state.classId, background: false });
+  row.appendChild(canvas);
+  const info = div('look-info');
+  info.appendChild(h('div', 'look-title', `${raceStyle(raceId).name} Visage`));
+  info.appendChild(h('div', 'muted', appearanceSummary(state.appearance, raceId)));
+  info.appendChild(btn('✨ Customize Appearance', () => openAppearanceEditor(state, raceId), 'primary'));
+  row.appendChild(info);
+  return row;
+}
+
+function openAppearanceEditor(state, raceId) {
+  const st = raceStyle(raceId);
+  const app = state.appearance || (state.appearance = defaultAppearance(raceId));
+  const overlay = div('overlay appearance-overlay');
+  const panel = div('overlay-panel appearance-panel');
+
+  panel.appendChild(h('h3', 'accent', '🪞 Shape Your Visage'));
+  panel.appendChild(h('div', 'muted center', `${st.name} · pick your ${st.hairLabel.toLowerCase()}, face, body and more`));
+
+  const body = div('appearance-body');
+  const left = div('appearance-preview');
+  const canvas = el('canvas', 'appearance-canvas');
+  canvas.width = 480; canvas.height = 620;
+  left.appendChild(canvas);
+  const summary = h('div', 'muted center', '');
+  left.appendChild(summary);
+  const leftRow = div('row-center');
+  leftRow.appendChild(btn('🎲 Randomize', () => { Object.assign(app, randomAppearance(raceId, makeRng())); redraw(); syncAll(); }));
+  leftRow.appendChild(btn('↺ Reset', () => { Object.assign(app, defaultAppearance(raceId)); redraw(); syncAll(); }));
+  left.appendChild(leftRow);
+  body.appendChild(left);
+
+  const right = div('appearance-options');
+  body.appendChild(right);
+  // Only paint a thumbnail when it scrolls into view: building all 400+ at
+  // once froze the tab for seconds.
+  const lazyThumbs = [];
+  const thumbFor = (draw) => {
+    const tc = el('canvas', 'opt-thumb');
+    tc.width = 46; tc.height = 46;
+    tc._drawThumb = draw;
+    lazyThumbs.push(tc);
+    return tc;
+  };
+  const paintThumb = (tc) => {
+    if (tc._painted) return;
+    tc._painted = true;
+    const c = tc.getContext('2d');
+    if (!c) return;
+    try { tc._drawThumb(c); } catch (e) { /* noop */ }
+  };
+  panel.appendChild(body);
+
+  const foot = div('row-center');
+  foot.appendChild(btn('Done', () => closeEditor(), 'primary'));
+  panel.appendChild(foot);
+
+  const redraw = () => {
+    const ctx = canvas.getContext('2d');
+    if (ctx) drawPortrait(ctx, canvas.width, canvas.height, app, raceId, { classId: state.classId });
+    summary.textContent = appearanceSummary(app, raceId);
+  };
+
+  const syncGroup = (groupEl, key) => {
+    for (const b of groupEl.querySelectorAll('.opt, .swatch, .hair-opt')) {
+      if (b.dataset.group === key) b.classList.toggle('selected', b.dataset.value === String(app[key]));
+    }
+  };
+  const syncAll = () => {
+    for (const b of right.querySelectorAll('.opt, .swatch, .hair-opt')) {
+      b.classList.toggle('selected', b.dataset.value === String(app[b.dataset.group]));
+    }
+  };
+
+  const optGroup = (title, key, options) => {
+    const sec = div('appearance-group');
+    sec.appendChild(h('div', 'appearance-label', title));
+    const wrap = div('opt-row');
+    for (const o of options) {
+      const b = btn(o.name, () => { app[key] = o.id; redraw(); syncGroup(sec, key); }, 'opt');
+      b.dataset.group = key;
+      b.dataset.value = o.id;
+      b.classList.toggle('selected', app[key] === o.id);
+      wrap.appendChild(b);
+    }
+    sec.appendChild(wrap);
+    return sec;
+  };
+
+  const swatchGroup = (title, key, colors) => {
+    const sec = div('appearance-group');
+    sec.appendChild(h('div', 'appearance-label', title));
+    const wrap = div('opt-row');
+    for (const c of colors) {
+      const name = typeof c === 'string' ? c : c.name;
+      const value = typeof c === 'string' ? c : c.base;
+      const b = el('button', 'swatch');
+      b.type = 'button';
+      b.title = name;
+      b.setAttribute('aria-label', name);
+      b.style.background = value;
+      b.dataset.group = key;
+      b.dataset.value = value;
+      b.classList.toggle('selected', String(app[key]) === value);
+      b.addEventListener('click', () => { app[key] = value; redraw(); syncGroup(sec, key); });
+      wrap.appendChild(b);
+    }
+    sec.appendChild(wrap);
+    return sec;
+  };
+
+  const hairGallery = () => {
+    const styles = hairStylesFor(raceId);
+    const sec = div('appearance-group');
+    sec.appendChild(h('div', 'appearance-label', `${st.hairLabel} Styles · ${styles.length}`));
+    const wrap = div('hair-grid');
+    for (const style of styles) {
+      const b = el('button', 'hair-opt');
+      b.type = 'button';
+      b.title = style.name;
+      b.setAttribute('aria-label', style.name);
+      b.dataset.group = 'hairStyle';
+      b.dataset.value = style.id;
+      b.appendChild(thumbFor((c) => drawHairThumb(c, 46, { ...app, hairStyle: style.id }, raceId)));
+      b.classList.toggle('selected', app.hairStyle === style.id);
+      b.addEventListener('click', () => {
+        app.hairStyle = style.id;
+        redraw();
+        for (const x of wrap.children) x.classList.toggle('selected', x.dataset.value === style.id);
+      });
+      wrap.appendChild(b);
+    }
+    sec.appendChild(wrap);
+    return sec;
+  };
+
+  const eyeGallery = () => {
+    const sec = div('appearance-group');
+    sec.appendChild(h('div', 'appearance-label', `Eyes · ${EYE_STYLES.length}`));
+    const wrap = div('hair-grid');
+    for (const e of EYE_STYLES) {
+      const b = el('button', 'hair-opt');
+      b.type = 'button';
+      b.title = e.name;
+      b.setAttribute('aria-label', e.name);
+      b.dataset.group = 'eyes';
+      b.dataset.value = String(e.index);
+      b.appendChild(thumbFor((c) => drawEyeThumb(c, 46, e.index)));
+      b.classList.toggle('selected', app.eyes === e.index);
+      b.addEventListener('click', () => {
+        app.eyes = e.index;
+        redraw();
+        for (const x of wrap.children) x.classList.toggle('selected', x.dataset.value === String(e.index));
+      });
+      wrap.appendChild(b);
+    }
+    sec.appendChild(wrap);
+    return sec;
+  };
+
+  const outfitGallery = (title, key, items) => {
+    const sec = div('appearance-group');
+    sec.appendChild(h('div', 'appearance-label', `${title} · ${items.length}`));
+    const wrap = div('hair-grid');
+    for (const item of items) {
+      const b = el('button', 'hair-opt');
+      b.type = 'button';
+      b.title = item.name;
+      b.setAttribute('aria-label', item.name);
+      b.dataset.group = key;
+      b.dataset.value = String(item.index);
+      b.appendChild(thumbFor((c) => drawOutfitThumb(c, 46, item.index)));
+      b.classList.toggle('selected', app[key] === item.index);
+      b.addEventListener('click', () => {
+        app[key] = item.index;
+        redraw();
+        for (const x of wrap.children) x.classList.toggle('selected', x.dataset.value === String(item.index));
+      });
+      wrap.appendChild(b);
+    }
+    sec.appendChild(wrap);
+    return sec;
+  };
+
+  right.appendChild(optGroup('Body Type', 'body', BODY_PRESETS));
+  right.appendChild(swatchGroup('Skin Tone', 'skin', SKIN_TONES[raceId] || SKIN_TONES.human));
+  right.appendChild(eyeGallery());
+  right.appendChild(hairGallery());
+  right.appendChild(swatchGroup('Hair Color', 'hairColor', HAIR_COLORS));
+  right.appendChild(outfitGallery('Top', 'outfitTop', OUTFIT_GROUPS.tops));
+  right.appendChild(outfitGallery('Bottom', 'outfitBottom', OUTFIT_GROUPS.bottoms));
+  right.appendChild(outfitGallery('Shoes', 'outfitShoes', OUTFIT_GROUPS.shoes));
+
+  overlay.appendChild(panel);
+  const closeEditor = () => {
+    if (overlay._io) { overlay._io.disconnect(); overlay._io = null; }
+    overlay.remove();
+    renderCreation(state);
+  };
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) closeEditor();
+  });
+  if (typeof IntersectionObserver !== 'undefined') {
+    const io = new IntersectionObserver((entries) => {
+      for (const ent of entries) {
+        if (!ent.isIntersecting) continue;
+        io.unobserve(ent.target);
+        paintThumb(ent.target);
+      }
+    }, { rootMargin: '160px' });
+    for (const tc of lazyThumbs) io.observe(tc);
+    overlay._io = io;
+  } else {
+    for (const tc of lazyThumbs) paintThumb(tc);
+  }
+  showOverlay(overlay);
+  redraw();
+}
+
 function createHero(state) {
   const rng = makeRng();
   const race = RACE_MAP[state.raceId];
@@ -694,6 +963,7 @@ function createHero(state) {
     racialChoices,
   });
   hero.personality = 'The Hero';
+  if (state.appearance) hero.appearance = { ...state.appearance };
   G.meta.hero = hero;
   Run.persistSave(G.meta);
   enterHubWithArt();
