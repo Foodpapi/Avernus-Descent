@@ -12,7 +12,12 @@ ui.titleScreen();
 const click = (sel, text) => { const el = [...document.querySelectorAll(sel)].find(e => e.textContent.includes(text)); el.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); };
 click('button', 'New Hero');
 click('.card', 'Dwarf');
-const subs = [...document.querySelectorAll('.card')].map(c => c.querySelector('.card-sub')?.textContent || '');
+let subs = [...document.querySelectorAll('.card')].map(c => c.querySelector('.card-sub')?.textContent || '');
+// Dwarves pick a subrace first; class cards are the ones listing hit dice.
+if (!subs.some(s => /^HD d/.test(s))) {
+  document.querySelector('.card').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+  subs = [...document.querySelectorAll('.card')].map(c => c.querySelector('.card-sub')?.textContent || '');
+}
 const bad = subs.filter(s => !/^HD d(4|6|8|10|12) · Saves/.test(s));
 console.log(subs.join('\n'));
 console.log(bad.length ? `FAIL: ${bad.length} bad cards` : 'OK: all class cards show valid HD');

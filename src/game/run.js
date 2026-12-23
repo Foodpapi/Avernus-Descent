@@ -2,7 +2,7 @@
 // permadeath, and persistence.
 
 import { makeRng, uid, deepClone, clamp, ordinal, hashString } from '../rng.js';
-import { createCharacter, randomName, levelUpCharacter, defaultAsiTargets, recomputeDerived, computeMaxHp, initResources, initSpellcasting, longRestParty, equipClassGear, multiclassInto, clearPendingChoices, skillMod, classLevel, gearInstanceOf, mod, hasFeat, asiAtLevel, applyRacialMagic, grantFeat } from '../5e/rules.js';
+import { createCharacter, randomName, levelUpCharacter, defaultAsiTargets, recomputeDerived, computeMaxHp, initResources, initSpellcasting, longRestParty, equipClassGear, multiclassInto, clearPendingChoices, skillMod, classLevel, gearInstanceOf, mod, effectiveAbility, hasFeat, asiAtLevel, applyRacialMagic, grantFeat, highestSpellLevel } from '../5e/rules.js';
 export { multiclassInto, clearPendingChoices };
 import { RACES, RACE_MAP } from '../data/races.js';
 import { CLASSES, CLASS_MAP, ASI_LEVELS } from '../data/classes.js';
@@ -301,7 +301,9 @@ export function applyPendingSpell(run, charId, spellId) {
   const c = run.party.find(x => x.id === charId);
   if (!c || !c.pendingSpellChoice || !spellId) return false;
   const sp = SPELL_MAP[spellId];
-  if (!sp || c.spellsKnown.includes(spellId)) return false;
+  if (!sp || sp.level < 1 || c.spellsKnown.includes(spellId)) return false;
+  if (sp.classes && !sp.classes.includes(c.cls.id)) return false;
+  if (sp.level > highestSpellLevel(c)) return false;
   c.spellsKnown.push(spellId);
   c.pendingSpellChoice = false;
   return true;
@@ -314,7 +316,7 @@ export function applyPendingSubclass(run, charId, subclassId) {
   c.subclassId = subclassId;
   c.pendingSubclass = false;
   c.features.push(c.cls.subclasses[subclassId].name);
-  initResources(c);
+  initResources(c, { preserve: true });
   return true;
 }
 
@@ -322,7 +324,7 @@ export function applyPendingSubclass(run, charId, subclassId) {
 export function spellOptionsFor(c, rng) {
   const cls = c.cls;
   if (!cls.spellAbility) return [];
-  const maxLvl = c.cls.warlock ? Math.min(5, highestSpellLevelFor(c)) : highestSpellLevelFor(c);
+  const maxLvl = highestSpellLevel(c);
   const candidates = SPELLS.filter(sp =>
     sp.level >= 1 && sp.level <= maxLvl &&
     sp.classes.includes(cls.id) && !c.spellsKnown.includes(sp.id)
@@ -330,11 +332,6 @@ export function spellOptionsFor(c, rng) {
   return rng.sample(candidates, Math.min(3, candidates.length));
 }
 
-function highestSpellLevelFor(c) {
-  const cl = classLevel(c);
-  if (c.cls.warlock) return cl >= 17 ? 5 : cl >= 13 ? 4 : cl >= 9 ? 3 : cl >= 5 ? 2 : 1;
-  return Math.min(9, Math.max(1, Math.ceil(cl / 2)));
-}
 
 export function partyLevel(run) {
   return run.party.filter(c => !c.dead).reduce((mx, c) => Math.max(mx, c.level), 1);
@@ -525,6 +522,8 @@ export function tradeGear(run, fromId, toId, spec) {
   recomputeDerived(to);
   from.maxHp = computeMaxHp(from);
   to.maxHp = computeMaxHp(to);
+  from.hp = Math.min(from.hp, from.maxHp);
+  to.hp = Math.min(to.hp, to.maxHp);
   return { ok: true, msg: `${item.name} given to ${to.name}.` };
 }
 
@@ -569,6 +568,10 @@ export function resetHeroBaseline(hero) {
   hero.buffs = [];
   hero.townBuffs = [];
   hero.secondClass = null;
+  hero.wildShapeForm = null;
+  hero.wildShaped = false;
+  hero.saveBonus = 0;
+  hero.tempHp = 0;
   hero.ringUsed = false;
   hero.hasRingOfSecondChances = false;
   hero.transformed = null;
@@ -584,12 +587,15 @@ export function resetHeroBaseline(hero) {
   clearPendingChoices(hero);
   // creation-time abilities only (run ASIs are wiped)
   if (hero.baseAbilities) hero.abilities = { ...hero.baseAbilities };
+  if (hero.baseSkills) hero.skills = hero.baseSkills.slice();
   const cls = hero.cls;
   hero.features = [];
   const feats1 = cls.features[1];
   if (feats1) hero.features.push(...feats1);
   applyRacialMagic(hero);
   equipClassGear(hero);
+  hero.spellSlotsUsed = []; // a new run starts with full slots
+  hero.pactSlotsUsed = 0;
   initSpellcasting(hero);
   initResources(hero);
   if (hero.racialChoices && hero.racialChoices.featId) {
@@ -696,8 +702,8 @@ export function rollTown(run) {
     run.townOffers.push(rec);
   }
   // townspeople events (2 random)
-  const events = run.rng.sample(TOWN_EVENTS, 2);
-  for (const e of events) e.dc = 10 + run.rng.int(0, 3);
+  const events = run.rng.sample(TOWN_EVENTS, 2)
+    .map(e => ({ ...e, buff: { ...e.buff }, dc: 10 + run.rng.int(0, 3) }));
   run.townEvents = events;
   return run.townShop;
 }
@@ -782,10 +788,11 @@ export function buyTownItem(run, itemUid, charId) {
   const idx = run.townShop.items.findIndex(i => i.uid === itemUid);
   if (idx < 0) return { ok: false, msg: 'Item not in stock.' };
   const item = run.townShop.items[idx];
-  if (run.runGold < (item.price || 0)) return { ok: false, msg: `Not enough gold (need ${item.price}).` };
+  const price = Number.isFinite(item.price) ? item.price : 0;
+  if (run.runGold < price) return { ok: false, msg: `Not enough gold (need ${price}).` };
   const char = run.roster.find(c => c.id === charId);
   if (!char || char.dead) return { ok: false, msg: 'Pick a living party member.' };
-  run.runGold -= item.price;
+  run.runGold -= price;
   if (item.kind === 'transformation') {
     transformIntoMindFlayer(char);
     run.townShop.items.splice(idx, 1);
@@ -798,10 +805,10 @@ export function buyTownItem(run, itemUid, charId) {
 
 export function transformIntoMindFlayer(char) {
   if (!char.transformed) char.preTransformWeapon = deepClone(char.weapon);
-  char.transformed = { type: 'mind_flayer' };
+  char.transformed = { type: 'mind_flayer', hpBonus: 20 };
   char.abilities.INT = Math.max(char.abilities.INT, 19);
-  char.maxHp += 20;
-  char.hp += 20;
+  char.maxHp = computeMaxHp(char);
+  char.hp = Math.min(char.maxHp, char.hp + 20);
   recomputeDerived(char);
 }
 
@@ -819,11 +826,10 @@ export function hireRecruit(run, recruitId) {
 
 // ---- Long rest (every 3rd floor, at the town) ----
 export function doLongRest(run) {
+  // Buffs (and penalties) affect max HP, so they must end before the rest
+  // heals everyone to full.
+  for (const c of run.roster) c.townBuffs = [];
   longRestParty(run.roster.filter(c => !c.dead), run.rng, null);
-  for (const c of run.roster) {
-    c.townBuffs = []; // blessings AND penalties end
-    if (c.transformed) { /* transformation lasts the run */ }
-  }
 }
 
 // ---- Town events ----
@@ -852,12 +858,9 @@ export function rollTownEvent(run, eventId) {
   for (const c of alive) {
     c.townBuffs = c.townBuffs || [];
     c.townBuffs.push({ id: ev.id, name, kind: ev.buff.kind, value });
-    if (ev.buff.kind === 'hp') {
-      c.maxHp += value * 5;
-      if (value > 0) c.hp += 5;
-    }
   }
   recomputeParty(alive);
+  if (success) for (const c of alive) c.hp = Math.min(c.maxHp, c.hp + 5);
   return { ev, best, roll, total, success };
 }
 
@@ -872,10 +875,12 @@ function recomputeParty(alive) {
 // ---- Prepared spells (cleric/druid/wizard at camp) ----
 export function togglePrepared(c, spellId, on) {
   if (!c.preparedSpells) return false;
-  const cap = Math.max(1, classLevel(c) + Math.floor((c.abilities[c.cls.spellAbility] - 10) / 2));
+  const sp = SPELL_MAP[spellId];
+  if (!sp || sp.level < 1 || !c.spellsKnown.includes(spellId)) return false;
+  const cap = Math.max(1, classLevel(c) + mod(effectiveAbility(c, c.cls.spellAbility)));
   if (on) {
-    if (c.preparedSpells.length >= cap) return false;
     if (c.preparedSpells.includes(spellId)) return true;
+    if (c.preparedSpells.length >= cap) return false;
     c.preparedSpells.push(spellId);
   } else {
     c.preparedSpells = c.preparedSpells.filter(s => s !== spellId);

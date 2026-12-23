@@ -594,7 +594,7 @@ export function unitDisplayWidth(u) {
   const char = u && u.char;
   let size = 'medium';
   if (char) {
-    if (char.wildShapeForm && char.wildShapeForm.size) size = String(char.wildShapeForm.size).toLowerCase();
+    if (char.wildShaped && char.wildShapeForm && char.wildShapeForm.size) size = String(char.wildShapeForm.size).toLowerCase();
     else if (char.stats && char.size) size = String(char.size).toLowerCase();
   }
   return UNIT_DISP_W[size] || UNIT_DISP_W.medium;
@@ -656,14 +656,25 @@ export function drawUnitSprite(u, opts = {}) {
   // sprite shape (bandit/cultist/thug are all 'humanoid') must never share a
   // sprite cache entry — otherwise the first one drawn poisons the cache and
   // the others never load their art.
-  const artId = unitAssetPaths(u)[0] || `${isMonster ? shape : char.classId}`;
-  const key = `${artId}|${opts.selected ? 'sel' : ''}|${opts.dim ? 'dim' : ''}`;
+  const paths = unitAssetPaths(u);
+  const artId = paths[0] || `${isMonster ? shape : char.classId}`;
+  // Procedural sprites depend on mutable gear/form state, so it belongs in the
+  // cache key (otherwise equipping a sword keeps drawing the old sprite).
+  const stateKey = isMonster ? '' : [
+    char.weapon && char.weapon.base,
+    char.weapon && char.weapon.enchant ? (char.weapon.enchant.id || char.weapon.enchant.name || 'ench') : '',
+    char.armor,
+    char.shield ? 'shield' : '',
+    char.wildShaped && char.wildShapeForm ? char.wildShapeForm.sprite : '',
+    char.transformed ? char.transformed.type : '',
+    char.hero ? 'hero' : '',
+  ].join(',');
+  const key = `${artId}|${stateKey}|${opts.selected ? 'sel' : ''}|${opts.dim ? 'dim' : ''}`;
   const cacheKey = `unit_${key}`;
   if (cache.has(cacheKey)) return cache.get(cacheKey);
 
   // Drop-in art: if a unit PNG is loaded, draw it (scaled into the sprite cell)
   if (typeof document !== 'undefined') {
-    const paths = unitAssetPaths(u);
     let art = null;
     for (const p of paths) {
       const img = getCached(p);
@@ -686,7 +697,7 @@ export function drawUnitSprite(u, opts = {}) {
       return c2;
     }
     for (const p of paths) {
-      if (!getCached(p)) loadAsset(p, () => { clearTileCache(); });
+      if (!getCached(p)) loadAsset(p, () => { clearUnitCache(); });
     }
   }
 
@@ -730,12 +741,12 @@ export function drawUnitSprite(u, opts = {}) {
     drawHumanoid(ctx, pal, shape === 'ghoul' || shape === 'zombie' ? 'none' : 'sword', { skull: true });
   } else if (shape === 'goblin') {
     drawHumanoid(ctx, pal, 'dagger', { small: true, ears: true });
-  } else if (shape === 'wererat' || shape === 'sahuagin' || shape === 'bearded_devil' || shape === 'mimic' || shape === 'humanoid') {
+  } else if (isMonster && (shape === 'wererat' || shape === 'sahuagin' || shape === 'bearded_devil' || shape === 'mimic' || shape === 'humanoid')) {
     const weapon = char.sprite && char.sprite.weapon;
     drawHumanoid(ctx, pal, weapon || 'sword', { tail: shape === 'sahuagin' || shape === 'bearded_devil' || shape === 'wererat' });
   } else if (char.transformed && char.transformed.type === 'mind_flayer') {
     drawHumanoid(ctx, MONSTER_PALETTES.mind_flayer, 'none', { tentacles: true });
-  } else if (char.wildShapeForm) {
+  } else if (char.wildShaped && char.wildShapeForm) {
     const ws = char.wildShapeForm;
     const wpal = MONSTER_PALETTES[ws.sprite] || MONSTER_PALETTES.bear;
     if (ws.sprite === 'spider') drawSpider(ctx, wpal);
@@ -745,7 +756,7 @@ export function drawUnitSprite(u, opts = {}) {
   } else {
     // player characters
     const weapon = weaponSpriteFor(char);
-    drawHumanoid(ctx, pal, weapon, { hero: char.hero, shield: char.shield, armored: char.armor !== 'none', staff: char.cls.id === 'wizard' || char.cls.id === 'druid' || char.cls.id === 'sorcerer' });
+    drawHumanoid(ctx, pal, weapon, { hero: char.hero, shield: char.shield, armored: char.armor !== 'none', staff: !!char.cls && (char.cls.id === 'wizard' || char.cls.id === 'druid' || char.cls.id === 'sorcerer') });
   }
 
   if (opts.selected) {
@@ -1000,4 +1011,14 @@ function drawKraken(ctx, pal) {
 }
 
 // Clear sprite cache between fights is not needed (keys are stable per type)
-export function clearTileCache() { cache.clear(); }
+// Tile and unit sprites share one map; invalidate only the family that can
+// actually be affected by the asset that just loaded (tile art never changes
+// unit sprites and vice versa), so a loading sound file doesn't force every
+// tile to be redrawn.
+const isUnitKey = (k) => k.startsWith('unit_');
+export function clearTileCache() {
+  for (const k of cache.keys()) if (!isUnitKey(k)) cache.delete(k);
+}
+export function clearUnitCache() {
+  for (const k of cache.keys()) if (isUnitKey(k)) cache.delete(k);
+}

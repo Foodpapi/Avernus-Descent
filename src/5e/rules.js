@@ -229,6 +229,9 @@ export function createCharacter({ raceId, classId, name, subclassId, scoreAssign
   // Resources per floor
   initResources(char);
 
+  // Snapshot creation-time skills so a run-end reset can drop feat-granted ones.
+  char.baseSkills = char.skills.slice();
+
   // Variant Human feat — after the sheet exists so grantFeat can mutate it
   if (race.variantHuman) {
     const featId = (char.racialChoices && char.racialChoices.featId) || 'tough';
@@ -264,12 +267,18 @@ export function computeMaxHp(char) {
   const conModHere = mod(effectiveAbility(char, 'CON'));
   const avg = Math.ceil(die / 2) + 1;
   let hp = die + conModHere + (classLevel(char) - 1) * (avg + conModHere);
+  // Multiclass levels each grant their own hit die's average + CON.
+  if (char.secondClass) {
+    const sc = CLASS_MAP[char.secondClass.classId];
+    if (sc) hp += char.secondClass.level * (Math.ceil(sc.hitDie / 2) + 1 + conModHere);
+  }
   if (cls.id === 'sorcerer' && char.subclassId === 'draconic') hp += classLevel(char);
   if (hasFeat(char, 'tough')) hp += char.level * 2;
   if (char.race && char.race.hpPerLevel) hp += char.level * char.race.hpPerLevel;
   hp += townMod(char, 'hp') * 5;
   const aid = char.buffs.find(b => b.id === 'aid');
   if (aid) hp += aid.value || 5;
+  if (char.transformed && char.transformed.hpBonus) hp += char.transformed.hpBonus;
   return Math.max(1, hp);
 }
 
@@ -306,7 +315,7 @@ export function computeAc(char, combat) {
   if (sof) ac += 2;
   const slow = char.statuses.find(s => s.id === 'slowed');
   if (slow) ac -= 2;
-  if (char.wildShapeForm) ac = char.wildShapeForm.ac; // beast form armor
+  if (char.wildShaped && char.wildShapeForm) ac = char.wildShapeForm.ac; // beast form armor
   // Dual Wielder: +1 AC with a melee weapon and no shield
   if (hasFeat(char, 'dual_wielder') && !char.shield && char.weapon && char.weapon.base !== 'fists') {
     const wd = WEAPONS[char.weapon.base];
@@ -318,7 +327,7 @@ export function computeAc(char, combat) {
 
 export function computeSpeed(char) {
   if (char.stats) return Math.max(1, Math.round((char.speed || 30) / 5) + (char.speedBonus || 0)); // monsters
-  if (char.wildShapeForm) return char.wildShapeForm.speed + townMod(char, 'speed');
+  if (char.wildShaped && char.wildShapeForm) return char.wildShapeForm.speed + townMod(char, 'speed');
   let speed = char.race.speed / 5; // feet -> tiles
   if (char.cls.id === 'monk' && classLevel(char) >= 2) speed += 2;
   if (char.cls.id === 'barbarian' && classLevel(char) >= 5) speed += 2;
@@ -352,7 +361,7 @@ export function equipClassGear(char) {
       char.armor = 'none'; break;
     case 'fighter': case 'paladin': {
       const useStr = str >= dex;
-      char.weapon = { base: useStr ? (c === 'paladin' ? 'longsword' : 'longsword') : 'longsword', enchant: null };
+      char.weapon = { base: useStr ? 'longsword' : 'rapier', enchant: null };
       if (c === 'paladin') char.shield = true;
       char.armor = canWear('heavy') ? 'chain_mail' : (canWear('medium') ? 'scale_mail' : 'leather');
       break;
@@ -390,7 +399,8 @@ export function equipClassGear(char) {
   }
   // Swap melee for finesse if DEX higher for melee classes
   const dexMelee = ['rogue', 'ranger', 'bard', 'warlock'];
-  if (dexMelee.includes(c) && char.weapon.base !== 'rapier') {
+  const cur = WEAPONS[char.weapon.base];
+  if (dexMelee.includes(c) && cur && cur.range === 'melee' && char.weapon.base !== 'rapier') {
     char.weapon = { base: 'rapier', enchant: null };
   }
 }
@@ -399,6 +409,11 @@ export function initSpellcasting(char) {
   // feat-granted spells survive spell-list rebuilds (level-ups etc.)
   const featSpells = char.featSpells || [];
   const featCantrips = char.featCantrips || [];
+  // Rebuilding the list (level-up, subclass, hub reset) must not hand back
+  // spent slots or forget the prepared list.
+  const prevSlotsUsed = (char.spellSlotsUsed || []).slice();
+  const prevPactUsed = char.pactSlotsUsed || 0;
+  const prevPrepared = (char.preparedSpells || []).slice();
   char.spellsKnown = [];
   char.spellSlots = [];
   char.pactSlots = [];
@@ -427,10 +442,14 @@ export function initSpellcasting(char) {
   }
   // prepared casters (cleric/druid/wizard) pick their daily list
   if (['cleric', 'druid', 'wizard'].includes(char.cls.id)) {
-    const cap = Math.max(1, classLevel(char) + mod(char.abilities[char.cls.spellAbility]));
-    char.preparedSpells = char.spellsKnown
-      .filter(id => SPELL_MAP[id] && SPELL_MAP[id].level > 0)
-      .slice(0, cap);
+    const cap = Math.max(1, classLevel(char) + mod(effectiveAbility(char, char.cls.spellAbility)));
+    const preparedPool = char.spellsKnown.filter(id => SPELL_MAP[id] && SPELL_MAP[id].level > 0);
+    const kept = prevPrepared.filter(id => preparedPool.includes(id)).slice(0, cap);
+    for (const id of preparedPool) {
+      if (kept.length >= cap) break;
+      if (!kept.includes(id)) kept.push(id);
+    }
+    char.preparedSpells = kept;
   }
   // slot tracking
   if (char.cls.warlock) {
@@ -442,8 +461,10 @@ export function initSpellcasting(char) {
     char.spellSlotsUsed = [];
   } else {
     char.spellSlots = spellSlotsAt(char.cls.id, classLevel(char));
-    char.spellSlotsUsed = char.spellSlots.map(() => 0);
   }
+  char.spellSlotsUsed = char.spellSlots.map((max, i) => Math.min(prevSlotsUsed[i] || 0, max || 0));
+  const pactMax = (char.pactSlots || []).reduce((total, slot) => total + (slot.max || 0), 0);
+  char.pactSlotsUsed = Math.min(prevPactUsed, pactMax);
 }
 
 export function highestSpellLevel(char) {
@@ -458,8 +479,9 @@ export function highestSpellLevel(char) {
   return 0;
 }
 
-export function initResources(char) {
+export function initResources(char, { preserve = false } = {}) {
   const lvl = classLevel(char);
+  const prevResources = preserve ? (char.resources || {}) : {};
   char.resources = {};
   switch (char.cls.id) {
     case 'barbarian':
@@ -514,6 +536,13 @@ export function initResources(char) {
   initMulticlassResources(char);
   // feat resources
   if (hasFeat(char, 'lucky')) char.resources.luck = { max: 3, cur: 3 };
+  // Resources that existed before keep what was spent; brand-new ones start full.
+  if (preserve) {
+    for (const [k, r] of Object.entries(char.resources)) {
+      const prev = prevResources[k];
+      if (prev && Number.isFinite(prev.cur)) r.cur = Math.max(0, Math.min(prev.cur, r.max));
+    }
+  }
 }
 
 // ---- Leveling ----
@@ -560,9 +589,11 @@ export function levelUpCharacter(char, rng, choices) {
   }
   // subclass path opens at level 3 (unless already chosen at level 1)
   if (classLevel(char) >= 3 && !char.subclassId) char.pendingSubclass = true;
-  initResources(char);
+  initResources(char, { preserve: true });
   recomputeDerived(char);
+  const oldMax = char.maxHp;
   char.maxHp = computeMaxHp(char);
+  if (char.maxHp > oldMax) char.hp = Math.min(char.maxHp, char.hp + (char.maxHp - oldMax));
   return gained;
 }
 
@@ -576,7 +607,7 @@ export function clearPendingChoices(char) {
 // Highest castable spell level for a class at the given class level
 export function spellMaxLevelFor(cls, lvl) {
   if (cls.fullCaster) return [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 9, 9][lvl - 1] || 0;
-  if (cls.halfCaster) return [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5][lvl - 1] || 0;
+  if (cls.halfCaster) return [0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5][lvl - 1] || 0;
   if (cls.warlock) return [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5][lvl - 1] || 0;
   return 0;
 }
@@ -630,6 +661,7 @@ function mergeMulticlassSpellSlots(char, cls) {
 export function multiclassInto(char, classId, rng) {
   const cls = CLASS_MAP[classId];
   if (!cls || char.level >= 20) return false;
+  if (classId === char.cls.id) return false; // already your main class
   if (char.secondClass && char.secondClass.classId === classId) {
     char.secondClass.level += 1;
   } else {
@@ -638,7 +670,7 @@ export function multiclassInto(char, classId, rng) {
   char.level += 1; // total character level
   // HP: average of the new class's hit die + CON
   const avg = Math.ceil(cls.hitDie / 2) + 1;
-  const gain = avg + mod(char.abilities.CON);
+  const gain = avg + mod(effectiveAbility(char, 'CON'));
   char.maxHp += gain;
   char.hp = Math.min(char.hp + gain, char.maxHp);
   // features of the secondary class at its level
@@ -836,9 +868,9 @@ export function canCastSpell(char, spellId) {
   const sp = SPELL_MAP[spellId];
   if (!sp) return false;
   if (!char.spellsKnown.includes(spellId)) return false;
-  if (char.preparedSpells && sp.level > 0 && !char.preparedSpells.includes(spellId)) return false;
   // feat-granted spells can be cast once per floor without a slot
   if (char.featCasts && char.featCasts[spellId]) return true;
+  if (char.preparedSpells && sp.level > 0 && !char.preparedSpells.includes(spellId)) return false;
   if (sp.level === 0) return true;
   if (char.cls.warlock) {
     if (char.pactSlotsUsed >= char.pactSlots.reduce((total, slot) => total + (slot.max || 0), 0)) return false;
@@ -869,7 +901,10 @@ export function spellSlotSummary(char) {
   return parts.join(' ') || '—';
 }
 
-function ord(n) { return n + (['th', 'st', 'nd', 'rd'][n % 10] || 'th'); }
+function ord(n) {
+  const teen = n % 100 >= 11 && n % 100 <= 13;
+  return n + (teen ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] || 'th'));
+}
 
 // ---- Monster instantiation ----
 export function buildMonster(template, elite) {
@@ -886,11 +921,17 @@ export function buildMonster(template, elite) {
   return m;
 }
 
+const HP_DICE_CACHE = new Map(); // "2d8+2" -> [n, d, bonus]
 export function rollMonsterHp(m, rng) {
-  const match = m.hp.match(/^(\d+)d(\d+)(?:\+(\d+))?$/);
+  let parsed = HP_DICE_CACHE.get(m.hp);
+  if (parsed === undefined) {
+    const match = typeof m.hp === 'string' && m.hp.match(/^(\d+)d(\d+)(?:\+(\d+))?$/);
+    parsed = match ? [Number(match[1]), Number(match[2]), Number(match[3] || 0)] : null;
+    HP_DICE_CACHE.set(m.hp, parsed);
+  }
   let hp = 0;
-  if (match) {
-    const n = Number(match[1]), d = Number(match[2]), bonus = Number(match[3] || 0);
+  if (parsed) {
+    const [n, d, bonus] = parsed;
     for (let i = 0; i < n; i++) hp += rng.int(1, d);
     hp += bonus;
   } else {
@@ -1158,7 +1199,7 @@ export function grantFeat(char, featId, choice, rng) {
     char.featSpells = char.featSpells || [];
     for (const sid of ['invisibility', 'hex']) if (!char.featSpells.includes(sid)) char.featSpells.push(sid);
   }
-  initResources(char);
+  initResources(char, { preserve: true });
   recomputeDerived(char);
   char.maxHp = computeMaxHp(char);
   char.hp = Math.min(char.hp, char.maxHp);

@@ -2,6 +2,7 @@
 // scene routing, engine no-op safety, and manifest generation.
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -220,8 +221,9 @@ delete globalThis.fetch;
 
 // ---- 8. Manifest generation matches the registry ----
 section('Manifest generation');
+const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'avernus-sounds-'));
 try {
-  execSync('node tools/gen_sound_manifest.js', { cwd: root, stdio: 'pipe' });
+  execSync(`node tools/gen_sound_manifest.js --out ${JSON.stringify(tmpOut)}`, { cwd: root, stdio: 'pipe' });
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'assets/sounds/manifest.json'), 'utf8'));
   ok(manifest.totalSlots === paths.length, `manifest lists all ${paths.length} slots`);
   ok(manifest.slots.every(s => s.path && s.desc), 'manifest slots carry path + description');
@@ -235,6 +237,8 @@ try {
 } catch (e) {
   failed++;
   console.error('   manifest generation failed:', e.message);
+} finally {
+  fs.rmSync(tmpOut, { recursive: true, force: true });
 }
 
 // ---- 9. Location data still intact (no accidental regressions) ----

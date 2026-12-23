@@ -8,6 +8,7 @@ import { RACE_MAP } from '../src/data/races.js';
 import { CLASS_MAP } from '../src/data/classes.js';
 
 const rng = makeRng(12345);
+let failures = 0;
 
 // Test all dragonborn ancestries
 const ancestries = [
@@ -84,10 +85,12 @@ for (const raceId of ancestries) {
   console.log(`  Enemy HP after breath (dir 1,0): ${enemyUnit.hp} dead=${enemyUnit.dead}`);
   console.log(`  Combat log:`, combat.log.slice(-5));
   if (enemyUnit.hp === 20) {
-    console.log(`  *** BUG: No damage dealt! ***`);
+    failures++;
+    console.error(`  *** BUG: No damage dealt! ***`);
   } else {
     console.log(`  Damage dealt: ${20 - enemyUnit.hp} type=${hero.dragonType}`);
   }
 }
 
-console.log("\nDone");
+console.log(failures ? `\n${failures} FAILURE(S)` : "\nDone");
+process.exit(failures ? 1 : 0);

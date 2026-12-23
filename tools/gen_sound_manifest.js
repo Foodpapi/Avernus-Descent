@@ -11,6 +11,10 @@ import { SOUND_SLOTS, SOUND_BASE, SOUND_EXTENSIONS } from '../src/data/sounds.js
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
 const soundDir = path.join(root, 'assets', 'sounds');
+// --out <dir> writes the generated files somewhere else (tests use a temp dir
+// so running the suite never dirties tracked files).
+const outIdx = process.argv.indexOf('--out');
+const outDir = outIdx >= 0 && process.argv[outIdx + 1] ? path.resolve(process.argv[outIdx + 1]) : soundDir;
 
 // ---- scan the disk ---------------------------------------------------------
 function scanPresent() {
@@ -51,8 +55,8 @@ const manifest = {
     file: present.get(s.path) || null,
   })),
 };
-fs.mkdirSync(soundDir, { recursive: true });
-fs.writeFileSync(path.join(soundDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+fs.mkdirSync(outDir, { recursive: true });
+fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 console.log(`manifest.json: ${manifest.totalSlots} slots, ${manifest.presentCount} present on disk`);
 
 // ---- README.md (the drop-list) ---------------------------------------------
@@ -149,5 +153,5 @@ lines.push('- Volumes persist between sessions (music ≈ 50%, SFX ≈ 80%, ambi
 lines.push('- Music crossfades between title → hub → camp/town → combat; ambience layers underneath.');
 lines.push('- Spell SFX chain: drop a handful of per-spell files and every other spell still gets its damage-type or role sound.');
 
-fs.writeFileSync(path.join(soundDir, 'README.md'), lines.join('\n') + '\n');
+fs.writeFileSync(path.join(outDir, 'README.md'), lines.join('\n') + '\n');
 console.log('README.md written');

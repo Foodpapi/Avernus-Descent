@@ -157,6 +157,12 @@ function scheduleBuffer(buf, { vol = 1, rate = 1, delay = 0, loop = false, chann
 
 function lastTime(key) { return lastPlayed.get(key) || 0; }
 
+// Resolve a candidate chain: first slot that has a file on disk wins.
+function resolveCandidates(list, i = 0) {
+  if (i >= list.length) return Promise.resolve(null);
+  return resolveFile(list[i]).then(buf => (buf ? buf : resolveCandidates(list, i + 1)));
+}
+
 /**
  * Play a slot (or a candidate list — first file that exists wins).
  * opts: { vol, rate, jitter, delay(ms), loop, channel, throttle(ms), fade(s) }
@@ -177,16 +183,18 @@ export function play(candidates, opts = {}) {
   let rate = opts.rate || 1;
   if (opts.jitter) rate *= 1 + (Math.random() * 2 - 1) * opts.jitter;
 
-  resolveFile(key).then(buf => {
+  resolveCandidates(list).then(buf => {
     if (!buf || !ctx) return;
-    scheduleBuffer(buf, {
-      vol: opts.vol !== undefined ? opts.vol : 1,
-      rate,
-      delay: opts.delay || 0,
-      loop: !!opts.loop,
-      channel: opts.channel || 'sfx',
-      fade: opts.fade || 0,
-    });
+    try {
+      scheduleBuffer(buf, {
+        vol: opts.vol !== undefined ? opts.vol : 1,
+        rate,
+        delay: opts.delay || 0,
+        loop: !!opts.loop,
+        channel: opts.channel || 'sfx',
+        fade: opts.fade || 0,
+      });
+    } catch (e) { /* context closed mid-flight */ }
   });
   return key;
 }
@@ -252,9 +260,9 @@ export function stopLoop(channel, fadeSeconds = FADE_MS) {
 export function sting(candidates, { vol = 1, delay = 0 } = {}) {
   if (!audioAvailable() || typeof window.fetch !== 'function') return;
   const list = Array.isArray(candidates) ? candidates : [candidates];
-  resolveFile(list[0]).then(buf => {
+  resolveCandidates(list).then(buf => {
     if (!buf || !ctx) return;
-    scheduleBuffer(buf, { vol, delay, channel: 'music', fade: 0.15 });
+    try { scheduleBuffer(buf, { vol, delay, channel: 'music', fade: 0.15 }); } catch (e) { /* noop */ }
   });
 }
 
@@ -345,12 +353,16 @@ export function toggleMute() {
 }
 
 export function setVolume(channel, value) {
+  if (!Number.isFinite(value)) return;
   prefs.vols[channel] = Math.max(0, Math.min(1, value));
   savePrefs();
   applyGains();
 }
 
-export function getVolume(channel) { return prefs.vols[channel] || 1; }
+export function getVolume(channel) {
+  const v = prefs.vols[channel];
+  return Number.isFinite(v) ? v : (VOL_DEFAULTS[channel] ?? 1);
+}
 
 // Preload the sounds the first screen needs (ui click + current scene music).
 // Missing files 404 quickly and get cached, so this is always cheap.

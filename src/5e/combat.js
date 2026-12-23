@@ -119,9 +119,18 @@ export function isPassable(combat, x, y) {
   if (!inBounds(combat, x, y)) return false;
   const t = combat.grid[y][x];
   if (!t) return false;
-  if (t.obstacle && OBSTACLES[t.obstacle].solid) return false;
-  if (t.obstacle && t.obstacle.startsWith('wall')) return false;
-  if (combat.effects.some(e => e.type === 'wall' && e.x === x && e.y === y)) return false;
+  if (t.obstacle) {
+    const ob = OBSTACLES[t.obstacle];
+    if (ob && ob.solid) return false;
+    if (t.obstacle.startsWith('wall')) return false;
+  }
+  const effects = combat.effects;
+  if (effects && effects.length) {
+    for (let i = 0; i < effects.length; i++) {
+      const e = effects[i];
+      if (e.type === 'wall' && e.x === x && e.y === y) return false;
+    }
+  }
   if (unitAt(combat, x, y)) return false;
   if (t.hazard === 'water' || t.hazard === 'lava') return false; // impassable
   return true;
@@ -140,59 +149,156 @@ export function moveCost(combat, x, y, fromElevation = 0) {
   return cost;
 }
 
-// BFS path with movement points
+// Pathfinding workspace: reused typed arrays + an integer bucket queue.
+// Costs are small positive integers (1-2 base + 2 per elevation step), so a
+// Dial bucket queue visits tiles in nondecreasing distance order (preserving
+// FIFO insertion order for equal-cost paths) with no per-call heap/Map garbage.
+let _fpCap = 0;
+let _fpBlocked, _fpBase, _fpElev, _fpDist, _fpPrev;
+let _fpBuckets = [], _fpHeads = [], _fpUsed = [];
+
+function ensurePathWs(n) {
+  if (_fpCap >= n) return;
+  _fpCap = Math.max(n, 256);
+  _fpBlocked = new Uint8Array(_fpCap);
+  _fpBase = new Uint8Array(_fpCap);
+  _fpElev = new Int8Array(_fpCap);
+  _fpDist = new Int32Array(_fpCap);
+  _fpPrev = new Int32Array(_fpCap);
+}
+function ensurePathBuckets(maxIdx) {
+  if (maxIdx < _fpBuckets.length) return;
+  const newLen = Math.max(maxIdx + 1, _fpBuckets.length ? _fpBuckets.length * 2 : 128);
+  for (let i = _fpBuckets.length; i < newLen; i++) {
+    _fpBuckets.push([]);
+    _fpHeads.push(0);
+  }
+}
+
+// Dijkstra path with movement budget; returns a partial path clipped to maxCost.
+const PATH_DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
 export function findPath(combat, u, tx, ty, maxCost) {
-  const start = { x: u.x, y: u.y };
+  const w = combat.w, h = combat.h, n = w * h;
+  if (tx < 0 || ty < 0 || tx >= w || ty >= h || u.x < 0 || u.y < 0 || u.x >= w || u.y >= h) return null;
   if (!isPassable(combat, tx, ty)) {
     // allow moving onto a dead enemy's tile or into melee target tile (occupied)
     const occ = unitAt(combat, tx, ty);
     if (!occ) return null;
   }
-  const key = (x, y) => y * combat.w + x;
-  const dist = new Map();
-  const prev = new Map();
-  const pq = [];
-  const push = (x, y, d, px, py) => {
-    const k = key(x, y);
-    if (dist.has(k) && dist.get(k) <= d) return;
-    dist.set(k, d);
-    prev.set(k, { x: px, y: py });
-    pq.push({ x, y, d });
-  };
-  push(start.x, start.y, 0, start.x, start.y);
-  const startElev = elevationAt(combat, start.x, start.y);
-  while (pq.length) {
-    pq.sort((a, b) => a.d - b.d);
-    const cur = pq.shift();
-    if (cur.x === tx && cur.y === ty) break;
-    const ce = elevationAt(combat, cur.x, cur.y);
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nx = cur.x + dx, ny = cur.y + dy;
-      if (!inBounds(combat, nx, ny)) continue;
-      const blocked = !isPassable(combat, nx, ny);
-      if (blocked) continue;
-      const cost = moveCost(combat, nx, ny, ce);
-      push(nx, ny, cur.d + cost, cur.x, cur.y);
+  const ux = u.x, uy = u.y;
+  const startK = uy * w + ux;
+  const targetK = ty * w + tx;
+  ensurePathWs(n);
+  const blocked = _fpBlocked, baseCost = _fpBase, elevArr = _fpElev;
+  const grid = combat.grid;
+  // Flatten terrain once so the inner loop touches only typed arrays.
+  for (let y = 0; y < h; y++) {
+    const row = grid[y];
+    for (let x = 0; x < w; x++) {
+      const k = y * w + x;
+      const t = row[x];
+      if (!t) { blocked[k] = 1; baseCost[k] = 1; elevArr[k] = 0; continue; }
+      let b = 0;
+      let c = 1;
+      if (t.obstacle) {
+        const ob = OBSTACLES[t.obstacle];
+        if ((ob && ob.solid) || t.obstacle.startsWith('wall')) b = 1;
+        if (ob && ob.difficult) c = 2;
+      }
+      if (t.hazard === 'water' || t.hazard === 'lava') b = 1;
+      if (t.hazard === 'brambles' || t.hazard === 'grease' || t.hazard === 'fire') c += 1;
+      blocked[k] = b;
+      baseCost[k] = c;
+      elevArr[k] = t.elevation || 0;
     }
   }
-  if (!dist.has(key(tx, ty))) return null;
+  const effects = combat.effects;
+  if (effects && effects.length) {
+    for (let i = 0; i < effects.length; i++) {
+      const e = effects[i];
+      if (e.type === 'wall' && e.x >= 0 && e.y >= 0 && e.x < w && e.y < h) blocked[e.y * w + e.x] = 1;
+    }
+  }
+  const units = combat.units;
+  for (let i = 0; i < units.length; i++) {
+    const o = units[i];
+    if (o && !o.dead && !o.overboard && o.x >= 0 && o.y >= 0 && o.x < w && o.y < h) {
+      blocked[o.y * w + o.x] = 1;
+    }
+  }
+  const dist = _fpDist, prev = _fpPrev;
+  const INF = 0x7fffffff;
+  dist.fill(INF, 0, n);
+  prev.fill(-1, 0, n);
+  dist[startK] = 0;
+  prev[startK] = startK;
+  // Bucket queue keyed by integer distance.
+  ensurePathBuckets(0);
+  _fpBuckets[0].push(startK);
+  _fpUsed.push(0);
+  let remaining = 1;
+  let curD = 0;
+  _fpHeads[0] = 0;
+  while (remaining > 0) {
+    while (_fpHeads[curD] >= _fpBuckets[curD].length) curD++;
+    const bucket = _fpBuckets[curD];
+    const k = bucket[_fpHeads[curD]++];
+    remaining--;
+    if (curD > dist[k]) continue;
+    const cx = k % w, cy = (k - cx) / w;
+    if (cx === tx && cy === ty) break;
+    const d = curD;
+    const ce = elevArr[k];
+    for (let di = 0; di < 4; di++) {
+      const dir = PATH_DIRS[di];
+      const nx = cx + dir[0], ny = cy + dir[1];
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+      const nk = ny * w + nx;
+      if (blocked[nk]) continue;
+      const ne = elevArr[nk];
+      const nd = d + baseCost[nk] + (ne > ce ? (ne - ce) * 2 : 0);
+      if (nd < dist[nk]) {
+        dist[nk] = nd;
+        prev[nk] = k;
+        ensurePathBuckets(nd);
+        const nb = _fpBuckets[nd];
+        if (nb.length === 0) _fpUsed.push(nd);
+        nb.push(nk);
+        remaining++;
+      }
+    }
+  }
+  // Clear bucket storage (including entries left by an early break).
+  for (let i = 0; i < _fpUsed.length; i++) {
+    const bi = _fpUsed[i];
+    _fpBuckets[bi].length = 0;
+    _fpHeads[bi] = 0;
+  }
+  _fpUsed.length = 0;
+  if (dist[targetK] === INF) return null;
   // rebuild full path
   const full = [];
-  let cx = tx, cy = ty;
+  let cur = targetK;
   let guard = 0;
-  while (!(cx === start.x && cy === start.y) && guard++ < 500) {
-    full.push({ x: cx, y: cy });
-    const p = prev.get(key(cx, cy));
-    if (!p) return null;
-    cx = p.x; cy = p.y;
+  while (cur !== startK && guard++ < 500) {
+    const cx = cur % w;
+    full.push({ x: cx, y: (cur - cx) / w });
+    const p = prev[cur];
+    if (p < 0) return null;
+    cur = p;
   }
   full.reverse();
   // clip to available movement (return partial path)
   let total = 0;
-  let ex = start.x, ey = start.y;
+  let ex = ux, ey = uy;
   const path = [];
-  for (const step of full) {
-    const cost = moveCost(combat, step.x, step.y, elevationAt(combat, ex, ey));
+  for (let i = 0; i < full.length; i++) {
+    const step = full[i];
+    const k = step.y * w + step.x;
+    const fromK = ey * w + ex;
+    const ce = elevArr[fromK], ne = elevArr[k];
+    const cost = baseCost[k] + (ne > ce ? (ne - ce) * 2 : 0);
     if (total + cost > maxCost) break;
     total += cost;
     path.push(step);
@@ -209,29 +315,35 @@ export function hasLOS(combat, x0, y0, x1, y1) {
   const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
   let err = dx - dy;
   let x = x0, y = y0;
+  const grid = combat.grid;
+  const w = combat.w, h = combat.h;
+  const effects = combat.effects;
+  const hasEffects = effects && effects.length > 0;
+  const startRow = grid[y0];
+  const startElev = (startRow && startRow[x0] && startRow[x0].elevation) || 0;
+  const targetRow = grid[y1];
+  const targetElev = (targetRow && targetRow[x1] && targetRow[x1].elevation) || 0;
+  const maxVisibleElev = startElev > targetElev ? startElev : targetElev;
   while (true) {
     if (x === x1 && y === y1) return true;
     const e2 = 2 * err;
-    let nx = x, ny = y;
-    if (e2 > -dy) { err -= dy; nx = x + sx; }
-    if (e2 < dx) { err += dx; ny = y + sy; }
-    x = nx; y = ny;
-    if (!inBounds(combat, x, y)) return false;
-    const t = combat.grid[y][x];
+    if (e2 > -dy) { err -= dy; x += sx; }
+    if (e2 < dx) { err += dx; y += sy; }
+    if (x < 0 || y < 0 || x >= w || y >= h) return false;
+    const t = grid[y][x];
     if (t.obstacle) {
       const ob = OBSTACLES[t.obstacle];
       if (ob && ob.tall) return false;
     }
-    const elev = t.elevation || 0;
-    const elevHere = elevationAt(combat, x0, y0);
     // elevation blocks LOS to lower ground on the far side (cliffs)
-    if (elev > elevHere + 0) {
-      // you can see onto higher ground, but not over a tall cliff from below
-      const targetElev = elevationAt(combat, x1, y1);
-      if (elev > Math.max(elevHere, targetElev)) return false;
+    if ((t.elevation || 0) > maxVisibleElev) return false;
+    if (hasEffects) {
+      for (let i = 0; i < effects.length; i++) {
+        const e = effects[i];
+        if (e.type === 'wall' && e.x === x && e.y === y) return false;
+      }
     }
-    if (combat.effects.some(e => e.type === 'wall' && e.x === x && e.y === y)) return false;
-    if (t.smokeRounds > 0 && Math.max(Math.abs(x - x0), Math.abs(y - y0)) > 0) return false;
+    if (t.smokeRounds > 0) return false;
   }
 }
 
@@ -264,15 +376,28 @@ export function traceLine(x0, y0, x1, y1) {
 
 // First living creature or projectile-blocking object on the flight path.
 // `early` is true when the blocker is not the destination tile.
+// (Inlines traceLine to avoid allocating a tile array on every shot.)
 export function firstProjectileBlocker(combat, x0, y0, x1, y1) {
-  const tiles = traceLine(x0, y0, x1, y1);
-  for (const step of tiles) {
-    const { x, y } = step;
+  if (x0 === x1 && y0 === y1) return { kind: 'clear', early: false, x: x1, y: y1 };
+  const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
+  const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy, x = x0, y = y0;
+  let guard = 0;
+  const effects = combat.effects;
+  while ((x !== x1 || y !== y1) && guard++ < 100) {
+    const e2 = 2 * err;
+    if (e2 > -dy) { err -= dy; x += sx; }
+    if (e2 < dx) { err += dx; y += sy; }
     const early = !(x === x1 && y === y1);
     const u = unitAt(combat, x, y);
     if (u) return { kind: 'unit', early, x, y, name: u.name, unit: u };
-    if (combat.effects && combat.effects.some(e => (e.type === 'stone_wall' || e.type === 'wall') && e.x === x && e.y === y)) {
-      return { kind: 'block', early, x, y, name: 'Wall of Stone' };
+    if (effects && effects.length) {
+      for (let i = 0; i < effects.length; i++) {
+        const e = effects[i];
+        if ((e.type === 'stone_wall' || e.type === 'wall') && e.x === x && e.y === y) {
+          return { kind: 'block', early, x, y, name: 'Wall of Stone' };
+        }
+      }
     }
     const t = combat.grid[y] && combat.grid[y][x];
     if (t && t.obstacle) {
@@ -755,26 +880,185 @@ export function generateCombatMap(loc, floor, rng, opts = {}) {
   return combat;
 }
 
+// Per-combat visibility cache. Terrain is flattened into typed arrays and each
+// party member's visible-tile list is reused while that unit and the terrain
+// stay unchanged (the common case when an enemy moves or a unit acts).
+const visionStates = new WeakMap();
+
+function effectiveVision(u) {
+  const raceDef = u.char && u.char.raceId && RACE_MAP[u.char.raceId];
+  return raceDef && raceDef.darkvision ? Math.max(u.vision || 8, raceDef.superiorDarkvision ? 16 : 8) : u.vision;
+}
+
 export function updateVision(combat) {
-  for (let y = 0; y < combat.h; y++)
-    for (let x = 0; x < combat.w; x++) {
-      const t = combat.grid[y][x];
-      t.visible = false;
-      if (t.discovered || combat.revealed) { /* stays discovered */ }
-    }
-  for (const u of combat.units) {
-    if (u.dead || u.overboard) continue;
-    if (u.team !== 'player') continue;
-    const raceDef = u.char && u.char.raceId && RACE_MAP[u.char.raceId];
-    const vis = raceDef && raceDef.darkvision ? Math.max(u.vision || 8, raceDef.superiorDarkvision ? 16 : 8) : u.vision;
-    for (let y = Math.max(0, u.y - vis); y <= Math.min(combat.h - 1, u.y + vis); y++)
-      for (let x = Math.max(0, u.x - vis); x <= Math.min(combat.w - 1, u.x + vis); x++) {
-        const d = Math.abs(u.x - x) + Math.abs(u.y - y);
-        if (d > vis) continue;
-        const t = combat.grid[y][x];
-        t.discovered = true;
-        if (hasLOS(combat, u.x, u.y, x, y)) t.visible = true;
+  const w = combat.w, h = combat.h, grid = combat.grid, n = w * h;
+  const effects = combat.effects;
+  let st = visionStates.get(combat);
+  const fresh = !st || st.w !== w || st.h !== h || st.n !== n;
+  if (fresh) {
+    st = {
+      w, h, n,
+      elev: new Int8Array(n),
+      smoke: new Uint8Array(n),
+      obs: new Array(n).fill(null),
+      tall: new Uint8Array(n),
+      wallFx: new Uint8Array(n),
+      wallIdx: [],
+      units: new Map(),
+      activeIds: [],
+    };
+    visionStates.set(combat, st);
+  }
+  // Compare terrain against the cached flattened snapshot. Most calls (enemy
+  // actions, single-character moves) find no terrain change at all.
+  let terrainChanged = fresh;
+  if (!terrainChanged) {
+    let k = 0;
+    outer: for (let y = 0; y < h; y++) {
+      const row = grid[y];
+      for (let x = 0; x < w; x++, k++) {
+        const t = row[x];
+        if ((t.elevation || 0) !== st.elev[k] ||
+            (t.smokeRounds > 0 ? 1 : 0) !== st.smoke[k] ||
+            (t.obstacle || null) !== st.obs[k]) {
+          terrainChanged = true;
+          break outer;
+        }
       }
+    }
+  }
+  let walls = null;
+  if (effects && effects.length) {
+    for (let i = 0; i < effects.length; i++) {
+      const e = effects[i];
+      if (e.type === 'wall' && e.x >= 0 && e.y >= 0 && e.x < w && e.y < h) {
+        (walls || (walls = [])).push(e.y * w + e.x);
+      }
+    }
+  }
+  const wallCount = walls ? walls.length : 0;
+  if (!terrainChanged) {
+    if (wallCount !== st.wallIdx.length) terrainChanged = true;
+    else {
+      for (let i = 0; i < wallCount; i++) {
+        if (walls[i] !== st.wallIdx[i]) { terrainChanged = true; break; }
+      }
+    }
+  }
+  if (terrainChanged) {
+    let k = 0;
+    for (let y = 0; y < h; y++) {
+      const row = grid[y];
+      for (let x = 0; x < w; x++, k++) {
+        const t = row[x];
+        st.elev[k] = t.elevation || 0;
+        st.smoke[k] = t.smokeRounds > 0 ? 1 : 0;
+        const obs = t.obstacle || null;
+        st.obs[k] = obs;
+        st.tall[k] = 0;
+        if (obs) {
+          const ob = OBSTACLES[obs];
+          if (ob && ob.tall) st.tall[k] = 1;
+        }
+      }
+    }
+    st.wallFx.fill(0);
+    for (let i = 0; i < wallCount; i++) st.wallFx[walls[i]] = 1;
+    st.wallIdx = walls || [];
+    st.units.clear(); // all cached cones must be recomputed
+  }
+  // Collect active party members and detect movement / vision / roster change.
+  const players = [];
+  let rosterChanged = false;
+  const activeIds = [];
+  for (const u of combat.units) {
+    if (u.dead || u.overboard || u.team !== 'player') continue;
+    const vis = effectiveVision(u);
+    activeIds.push(u.id);
+    players.push({ u, vis });
+    if (terrainChanged) continue;
+    const c = st.units.get(u.id);
+    if (!c || c.x !== u.x || c.y !== u.y || c.vis !== vis) {
+      // mark cone stale; done below via cached check
+    }
+  }
+  if (!terrainChanged) {
+    if (activeIds.length !== st.activeIds.length) rosterChanged = true;
+    else {
+      for (let i = 0; i < activeIds.length; i++) {
+        if (activeIds[i] !== st.activeIds[i]) { rosterChanged = true; break; }
+      }
+    }
+  }
+  let anyChanged = terrainChanged || rosterChanged || activeIds.length === 0;
+  if (!anyChanged) {
+    for (let i = 0; i < players.length; i++) {
+      const { u, vis } = players[i];
+      const c = st.units.get(u.id);
+      if (!c || c.x !== u.x || c.y !== u.y || c.vis !== vis) { anyChanged = true; break; }
+    }
+  }
+  if (!anyChanged) return;
+  st.activeIds = activeIds;
+  if (!terrainChanged) {
+    // Drop caches for any party members that died / left.
+    for (const id of st.units.keys()) {
+      if (!activeIds.includes(id)) st.units.delete(id);
+    }
+  }
+  // Clear visible flags (discovered is monotonic).
+  for (let y = 0; y < h; y++) {
+    const row = grid[y];
+    for (let x = 0; x < w; x++) row[x].visible = false;
+  }
+  const { tall, elev, smoke, wallFx } = st;
+  for (let pi = 0; pi < players.length; pi++) {
+    const { u, vis } = players[pi];
+    const ux = u.x, uy = u.y;
+    let cached = st.units.get(u.id);
+    if (cached && cached.x === ux && cached.y === uy && cached.vis === vis) {
+      const list = cached.list;
+      for (let i = 0; i < list.length; i++) {
+        const k = list[i];
+        grid[(k / w) | 0][k % w].visible = true;
+      }
+      continue;
+    }
+    // Recompute this unit's cone: discovered covers the whole Manhattan
+    // radius, visible requires interior Bresenham line-of-sight.
+    const y0 = Math.max(0, uy - vis), y1 = Math.min(h - 1, uy + vis);
+    const x0 = Math.max(0, ux - vis), x1 = Math.min(w - 1, ux + vis);
+    const startElev = elev[uy * w + ux];
+    const list = [];
+    for (let y = y0; y <= y1; y++) {
+      const row = grid[y];
+      const reach = vis - Math.abs(y - uy);
+      const xa = Math.max(x0, ux - reach);
+      const xb = Math.min(x1, ux + reach);
+      for (let x = xa; x <= xb; x++) {
+        const t = row[x];
+        t.discovered = true;
+        if (x === ux && y === uy) { t.visible = true; list.push(y * w + x); continue; }
+        const ddx = Math.abs(x - ux), ddy = Math.abs(y - uy);
+        const sx = ux < x ? 1 : -1, sy = uy < y ? 1 : -1;
+        let err = ddx - ddy;
+        let cx = ux, cy = uy;
+        const targetElev = elev[y * w + x];
+        const maxElev = startElev > targetElev ? startElev : targetElev;
+        let blocked = false;
+        while (cx !== x || cy !== y) {
+          const e2 = 2 * err;
+          if (e2 > -ddy) { err -= ddy; cx += sx; }
+          if (e2 < ddx) { err += ddx; cy += sy; }
+          if (cx < 0 || cy < 0 || cx >= w || cy >= h) { blocked = true; break; }
+          const k = cy * w + cx;
+          if (tall[k] || wallFx[k] || smoke[k] || elev[k] > maxElev) { blocked = true; break; }
+        }
+        if (!blocked) { t.visible = true; list.push(y * w + x); }
+      }
+    }
+    cached = { x: ux, y: uy, vis, list };
+    st.units.set(u.id, cached);
   }
   // enemies visible only if on visible tiles
 }

@@ -25,14 +25,26 @@ const MIME = {
 };
 
 const server = http.createServer((req, res) => {
-  let urlPath = decodeURIComponent(req.url.split('?')[0]);
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, { Allow: 'GET, HEAD' }); res.end('Method not allowed'); return;
+  }
+  let urlPath;
+  try {
+    urlPath = decodeURIComponent(req.url.split('?')[0]);
+  } catch (e) {
+    res.writeHead(400); res.end('Bad request'); return; // malformed %-escape
+  }
   if (urlPath === '/') urlPath = '/index.html';
+  if (urlPath.includes('\0')) { res.writeHead(400); res.end('Bad request'); return; }
   const filePath = path.normalize(path.join(root, urlPath));
-  if (!filePath.startsWith(root)) {
+  // path.relative is the only reliable containment check: a startsWith(root)
+  // test would also accept sibling directories like "<root>-evil".
+  const rel = path.relative(root, filePath);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
     res.writeHead(403); res.end('Forbidden'); return;
   }
-  fs.readFile(filePath, (err, data) => {
-    if (err) {
+  fs.stat(filePath, (err, st) => {
+    if (err || !st.isFile()) {
       res.writeHead(404, { 'Content-Type': 'text/plain' });
       res.end('Not found');
       return;
@@ -40,10 +52,15 @@ const server = http.createServer((req, res) => {
     const ext = path.extname(filePath).toLowerCase();
     res.writeHead(200, {
       'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Content-Length': st.size,
       'Cache-Control': 'no-store, no-cache, must-revalidate', // dev server: always fresh
       'Pragma': 'no-cache',
     });
-    res.end(data);
+    if (req.method === 'HEAD') { res.end(); return; }
+    // Stream instead of buffering whole files (assets can be large).
+    const stream = fs.createReadStream(filePath);
+    stream.on('error', () => { try { res.destroy(); } catch (e) { /* noop */ } });
+    stream.pipe(res);
   });
 });
 

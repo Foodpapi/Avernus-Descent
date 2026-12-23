@@ -60,7 +60,28 @@ export function ordinal(n) {
 }
 export function uid() { return Math.random().toString(36).slice(2, 10); }
 
-export function deepClone(o) { return JSON.parse(JSON.stringify(o)); }
+// Fast structural clone for the JSON-shaped data this game uses (plain
+// objects/arrays/primitives). Exotic objects fall back to JSON so semantics
+// stay identical to the old JSON.parse(JSON.stringify(o)) implementation.
+export function deepClone(o) {
+  if (o === null || typeof o !== 'object') return o;
+  if (Array.isArray(o)) {
+    const out = new Array(o.length);
+    for (let i = 0; i < o.length; i++) {
+      const v = deepClone(o[i]);
+      out[i] = v === undefined ? null : v;
+    }
+    return out;
+  }
+  const proto = Object.getPrototypeOf(o);
+  if (proto !== Object.prototype && proto !== null) return JSON.parse(JSON.stringify(o));
+  const out = {};
+  for (const k of Object.keys(o)) {
+    const v = deepClone(o[k]);
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
 
 // Weighted random sample without replacement
 export function weightedSample(rng, entries, n) {

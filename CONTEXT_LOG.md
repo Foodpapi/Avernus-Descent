@@ -297,7 +297,7 @@ preview and reports bugs with exact details (tile coordinates, spells, classes).
 2. Run the **full battery** (below) — all must exit 0. Reinstall jsdom first if the suites fail
    with `ERR_MODULE_NOT_FOUND: Cannot find package 'jsdom'` → `npm install jsdom@24 --no-audit
    --no-fund` (jsdom does NOT persist across turns; this is expected nearly every turn).
-3. Bump `index.html` version stamp (`?v=N` → `?v=N+1`). Currently v=56 → next is v=57.
+3. Bump `index.html` version stamp (`?v=N` → `?v=N+1`). Currently v=57 → next is v=58.
 4. `node tools/build.js` (regenerates dist/; it also runs a 40-battle headless sim).
 5. Restart server if dead (server processes do NOT persist across turns): use the process tool,
    cwd `/home/user/avernus-descent`, command `node tools/serve.js`, port 8080. Kill old:
@@ -502,22 +502,64 @@ codes matter. Do NOT run suites through `headless.js` — that file is its own s
   contains the header and `scrollTop` is pinned to the bottom.
 - Cache stamp is now **v=56**.
 
+## 10.6 Optimization & correctness sweep — v=57 (2026-12-23)
+
+- **Engine hot paths (same results, much less CPU):**
+  - `findPath` now flattens terrain into reusable typed arrays and runs a Dial bucket queue
+    instead of `sort()` + `shift()` + `Map` per call. Partial-path clipping, neighbour order and
+    occupied-target semantics are unchanged.
+  - `isPassable`, `hasLOS` and `firstProjectileBlocker` use indexed loops and allocate nothing
+    per step.
+  - `updateVision` caches per combat: terrain snapshot + party roster/positions/vision. No-op
+    calls do nothing, only party movement rescan (enemy moves cannot change party vision).
+  - `headless.js` benchmark: ~4.4–4.8 s → ~1.6–1.8 s for the same 10W/30L outcome.
+  - `deepClone` is a fast structural clone (JSON-equivalent fallback for exotic objects),
+    4.3× faster on monster templates; monster HP dice strings are parsed once.
+- **UI / render:** canvas backing store is only resized when dimensions actually change (a
+  `width` write resets the whole 2d context); `computeReachable` uses a bucket queue instead of
+  sorting the frontier; hover redraws are skipped when the tile did not change; `npcNear()` is
+  computed once per walk render; duplicate `wild_shape` metadata key removed.
+- **Lifecycle:** `screen()` clears combat/walk timers and settles the reaction-modal promise, so
+  an enemy turn can no longer run against a torn-down screen or hang forever; auto-walk timer is
+  cancelled on screen change; the player step driver no longer scheduled each hop twice.
+- **Audio:** `play()` / `sting()` now actually walk their candidate fallback chains (previously
+  only the first slot was tried); volume 0 reports 0 instead of 1; `setVolume` rejects NaN.
+- **Rules / run correctness:** multiclass HP is included in `computeMaxHp`; spent spell/pact
+  slots and the prepared list survive level-up rebuilds; resources are not refilled by
+  level-up/subclass/feat; feat casts bypass the prepared check; half-casters have no spell level
+  at class level 1; wild-shape AC/speed apply only while shaped (long rest no longer leaks beast
+  AC); ranger keeps its bow (no forced rapier); fighter/paladin DEX builds get a rapier; the
+  Mind Flayer +20 HP is part of `computeMaxHp` instead of a transient add; town event data is
+  cloned instead of mutated; the town HP blessing is not double-counted; `buyTownItem` can no
+  longer charge NaN; `tradeGear` clamps HP; `doLongRest` ends buffs before healing;
+  `resetHeroBaseline` clears wild shape/save bonus/temp HP and restores base skills;
+  `togglePrepared` / `applyPendingSpell` validate input; `ord(11..13)` is correct.
+- **Data:** stale `shield_of_faith` filter removed; `spellSlotsAt` / `pactSlotsAt` tolerate
+  out-of-range levels instead of throwing.
+- **Tooling:** `sounds_test` now generates the manifest/README into a temp dir (`--out`), so the
+  suite no longer rewrites tracked files; `check_hd` follows the subrace → class flow and passes;
+  `races_test` + `check_hd` are part of `npm test` (31 suites + headless); `breath_test` exits
+  non-zero on `*** BUG`; `serve.js` guards `decodeURIComponent`, uses `path.relative` for
+  traversal containment, streams files with Content-Length and only allows GET/HEAD;
+  `build.js` skips dev-only previews, unit preview sheets and the raw sound zip.
+- **Cleanup:** removed the tracked stale patch `01a02a66-fd10-75b4-ba04-1883de44d1c5.patch`
+  (a duplicate of the already-merged breath-weapon work).
+- **Cache stamp:** `index.html` now requests `src/main.js?v=57`; hard-refresh after deploying.
+
 ## 11. How to Resume in a New Chat
 
 Start a new conversation and say something like:
 
 "Continue Avernus Descent at `/home/user/avernus-descent`. Read CONTEXT_LOG.md first.
-Latest shipped work is **v=56** (combat log prints initiative + auto-scrolls). Previous: **v=55** (Magic Missile darts are guided — they curve around intervening
+Latest shipped work is **v=57** (optimization + correctness sweep). Previous: **v=56** (combat log prints initiative and auto-scrolls); **v=55** (Magic Missile darts are guided — they curve around intervening
 creatures/objects and always hit the chosen target, per 5e). Stay ready for the next play-test bug or polish request."
 
 The workspace (including this file and `.git`) persists across chats. GitHub
 https://github.com/Foodpapi/Avernus-Descent `main` is at `65d5f03` (full game through v=44).
-This handoff log update (now v=53 paced combat movement) is newer than that commit.
+This handoff log update (now v=57) is newer than that commit.
 
-Battery (29): `meta_test dom_test flow_test inspect_test radial_test economy_test spellbook_test
+Battery (31): `meta_test dom_test flow_test inspect_test radial_test economy_test spellbook_test
 popup_test reaction_test campfire_test features_test console_test fixes_test spellfx_test
 gear_test walk_test sheetclick_test feats_test asset_test loading_test layering_test hex_test
-sounds_test moonbeam_test projectile_test hide_test breath_test playermove_test` + `headless.js`.
- `headless.js`.
-ermove_test` + `headless.js`.
- `headless.js`.
+sounds_test moonbeam_test projectile_test hide_test breath_test playermove_test races_test
+check_hd` + `headless.js`.

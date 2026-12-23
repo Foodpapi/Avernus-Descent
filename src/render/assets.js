@@ -178,8 +178,10 @@ export function preloadPaths(paths, onProgress, onDone) {
   const todo = paths.filter(p => !imageCache.has(p));
   const total = paths.length;
   let done = total - todo.length;
+  // Report the starting state immediately so a loading UI shows "done/total"
+  // instead of a placeholder until the first asset settles.
+  if (onProgress) onProgress(total ? done / total : 1, done, total);
   if (!todo.length) {
-    if (onProgress) onProgress(1, done, total);
     if (onDone) onDone();
     return;
   }
@@ -208,14 +210,17 @@ export function trimBounds(img) {
   try {
     const iw = img.naturalWidth || img.width;
     const ih = img.naturalHeight || img.height;
-    if (!iw || !ih || iw * ih > 4e6) return null; // skip absurd sizes
+    // Zero dimensions mean "not loaded yet" — must NOT be cached, the image
+    // will have a size later.
+    if (!iw || !ih) return null;
+    if (iw * ih > 4e6) { trimCache.set(img, null); return null; } // skip absurd sizes
     const c = document.createElement('canvas');
     c.width = iw; c.height = ih;
     const cx = c.getContext('2d', { willReadFrequently: true });
-    if (!cx || typeof cx.drawImage !== 'function' || typeof cx.getImageData !== 'function') return null;
+    if (!cx || typeof cx.drawImage !== 'function' || typeof cx.getImageData !== 'function') { trimCache.set(img, null); return null; }
     cx.drawImage(img, 0, 0, iw, ih);
     const res = cx.getImageData(0, 0, iw, ih);
-    if (!res || !res.data || res.data.length < iw * ih * 4) return null;
+    if (!res || !res.data || res.data.length < iw * ih * 4) { trimCache.set(img, null); return null; }
     const d = res.data;
     let minX = iw, minY = ih, maxX = -1, maxY = -1;
     for (let y = 0; y < ih; y++) {

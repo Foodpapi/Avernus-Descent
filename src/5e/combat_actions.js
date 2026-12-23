@@ -307,7 +307,9 @@ export function moveUnit(combat, u, path) {
     if (inv && u.char && moved > 0) { /* movement does not break */ }
     if (u.dodging) u.dodging = false;
   }
-  updateVision(combat);
+  // Party vision only depends on party positions/terrain: enemy moves never
+  // change it, so skip the scan for enemy-only movement.
+  if (u.team === 'player') updateVision(combat);
   return steps;
 }
 

@@ -14,10 +14,21 @@ fs.rmSync(dist, { recursive: true, force: true });
 fs.mkdirSync(dist, { recursive: true });
 
 const COPY = ['index.html', 'style.css', 'src', 'assets'];
+// Dev-only files never needed by the running game: preview pages, the raw
+// sound drop zip, and asset preview contact sheets.
+const SKIP = [
+  /^assets\/preview.*\.html$/,
+  /^assets\/sounds\/.*\.zip$/,
+  /^assets\/units\/.*_preview\.png$/,
+];
+const shouldCopy = (src) => {
+  const rel = path.relative(root, src).split(path.sep).join('/');
+  return !SKIP.some(re => re.test(rel));
+};
 for (const item of COPY) {
   const from = path.join(root, item);
   const to = path.join(dist, item);
-  fs.cpSync(from, to, { recursive: true });
+  fs.cpSync(from, to, { recursive: true, filter: shouldCopy });
 }
 console.log('Copied game files to dist/');
 console.log('Verifying module graph (headless)...');

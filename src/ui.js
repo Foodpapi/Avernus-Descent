@@ -28,11 +28,21 @@ const $ = sel => document.querySelector(sel);
 const el = (tag, cls, html) => {
   const d = document.createElement(tag);
   if (cls) d.className = cls;
-  if (html !== undefined) d.innerHTML = html;
+  if (html !== undefined) {
+    // Plain labels are much faster as text nodes (avoids the HTML parser);
+    // only fall back to innerHTML when the caller actually embeds markup.
+    const s = String(html);
+    if (s.includes('<')) d.innerHTML = html;
+    else d.textContent = s;
+  }
   return d;
 };
 
 export function screen(name, content, opts = {}) {
+  // Stop combat/walk timers and settle any modal promise before the DOM goes
+  // away, otherwise an enemy turn can keep running against a dead screen.
+  clearCombatTimers();
+  cancelAutoWalk();
   // remove any open overlays (inspection, spellbook, ...) so they can't linger
   const hadOverlays = document.querySelectorAll('.overlay').length > 0;
   document.querySelectorAll('.overlay').forEach(o => o.remove());
@@ -42,7 +52,7 @@ export function screen(name, content, opts = {}) {
   ui.innerHTML = '';
   ui.className = opts.cls || name;
   if (content) ui.appendChild(content);
-  window.scrollTo(0, 0);
+  try { if (window.scrollX || window.scrollY) window.scrollTo(0, 0); } catch (e) { /* jsdom/no-op */ }
   // Route background music/ambience to this screen (no-op if disabled/missing).
   const locId = (G && G.combat && G.combat.locId) || (G && G.run && G.run.locId) || null;
   const boss = !!(G && G.combat && G.combat.floor && G.combat.floor % 3 === 0);
@@ -950,6 +960,7 @@ function syncNpcDom() {
     const npc = walk.npcs.find(n => n.uid === el.dataset.uid);
     if (!npc) el.remove();
   }
+  const near = npcNear(walk);
   for (const npc of walk.npcs) {
     if (!npc.active) continue;
     let elNode = layer.querySelector(`[data-uid="${npc.uid}"]`);
@@ -962,12 +973,11 @@ function syncNpcDom() {
     }
     elNode.style.left = (npc.x * WALK_TILE + WALK_TILE / 2) + 'px';
     elNode.style.top = (npc.y * WALK_TILE + 4) + 'px';
-    elNode.classList.toggle('walk-near', npcNear(walk) === npc);
+    elNode.classList.toggle('walk-near', near === npc);
   }
   // prompt
   const hud = $('#walk-hud');
   if (hud) {
-    const near = npcNear(walk);
     const prompt = hud.querySelector('.walk-prompt');
     if (prompt) prompt.textContent = near
       ? `[E] Talk to ${near.name} · WASD / arrows to move`
@@ -1492,7 +1502,6 @@ const ABILITY_META = {
   lay_on_hands: { label: '🤲 Lay on Hands', bonus: false, target: 'ally' },
   channel_divinity: { label: '📿 Channel Divinity', bonus: false, target: 'cone' },
   bardic_inspiration: { label: '🎵 Bardic Inspiration', bonus: true, target: 'ally' },
-  wild_shape: { label: '🐻 Wild Shape', bonus: true, target: null },
   vow_of_enmity: { label: '⚔ Vow of Enmity', bonus: true, target: 'enemy' },
   sacred_weapon: { label: '✨ Sacred Weapon', bonus: false, target: null },
   divine_smite: { label: '⚜ Divine Smite', bonus: false, target: 'enemy' },
@@ -2245,27 +2254,34 @@ function setupTurn() {
 
 function computeReachable() {
   const combat = G.combat;
-  const u = Combat.currentUnit(combat);
+  const u = combat && Combat.currentUnit(combat);
   if (!u || u.team !== 'player') { CS.reachable = null; return; }
+  const maxCost = Math.max(0, Math.ceil(u.moveRemaining));
   const reach = new Map();
   const key = (x, y) => y * combat.w + x;
-  const startElev = Combat.elevationAt(combat, u.x, u.y);
-  const pq = [{ x: u.x, y: u.y, cost: 0 }];
+  // Movement costs are small positive integers, so a bucket queue visits
+  // tiles in nondecreasing cost order without sorting the frontier.
+  const buckets = Array.from({ length: maxCost + 1 }, () => []);
   reach.set(key(u.x, u.y), 0);
-  while (pq.length) {
-    pq.sort((a, b) => a.cost - b.cost);
-    const cur = pq.shift();
-    if (cur.cost > u.moveRemaining) continue;
-    const ce = Combat.elevationAt(combat, cur.x, cur.y);
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nx = cur.x + dx, ny = cur.y + dy;
-      if (!Combat.isPassable(combat, nx, ny)) continue;
-      const cost = cur.cost + Combat.moveCost(combat, nx, ny, ce);
-      if (cost > u.moveRemaining) continue;
-      const k = key(nx, ny);
-      if (!reach.has(k) || reach.get(k) > cost) {
-        reach.set(k, cost);
-        pq.push({ x: nx, y: ny, cost });
+  buckets[0].push({ x: u.x, y: u.y, cost: 0 });
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  for (let cost = 0; cost <= maxCost; cost++) {
+    const bucket = buckets[cost];
+    for (let qi = 0; qi < bucket.length; qi++) {
+      const cur = bucket[qi];
+      if (cur.cost !== cost) continue; // stale entry
+      const ce = Combat.elevationAt(combat, cur.x, cur.y);
+      for (const [dx, dy] of dirs) {
+        const nx = cur.x + dx, ny = cur.y + dy;
+        if (!Combat.isPassable(combat, nx, ny)) continue;
+        const nc = cost + Combat.moveCost(combat, nx, ny, ce);
+        if (nc > maxCost) continue;
+        const k = key(nx, ny);
+        const old = reach.get(k);
+        if (old === undefined || old > nc) {
+          reach.set(k, nc);
+          buckets[nc].push({ x: nx, y: ny, cost: nc });
+        }
       }
     }
   }
@@ -2305,8 +2321,10 @@ function playerStepDelay() {
   return (G && G.combatInstant) ? 0 : PLAYER_STEP_MS;
 }
 
-function refreshCombatView() {
-  try { if (document.querySelector('.combat-hud')) updateHud(); } catch (e) {}
+function refreshCombatView(updateDom = true) {
+  if (updateDom) {
+    try { if (document.querySelector('.combat-hud')) updateHud(); } catch (e) {}
+  }
   try { if (document.querySelector('#combat-canvas')) render(); } catch (e) {}
 }
 
@@ -2320,7 +2338,9 @@ export function drivePlayerSteps(combat, u, path, i = 0) {
     const tile = path[i];
     performAction(combat, u.id, { type: 'move', path: [{ x: tile.x, y: tile.y }] });
     if (CS) CS.hoverPath = path.slice(i + 1);
-    refreshCombatView();
+    // Canvas redraw each hop; the HUD is fully updated once the walk ends
+    // (avoids rebuilding the whole panel DOM for every intermediate tile).
+    refreshCombatView(false);
     if (combat.over || u.dead || u.hp <= 0 || i + 1 >= path.length) {
       resolve();
       return;
@@ -2333,7 +2353,17 @@ export function drivePlayerSteps(combat, u, path, i = 0) {
 }
 
 // Reaction modal: pauses the enemy turn until the player chooses.
+let pendingReaction = null;
+function settleReaction(choice) {
+  const pr = pendingReaction;
+  if (!pr) return;
+  pendingReaction = null;
+  try { pr.overlay.remove(); } catch (e) { /* already gone */ }
+  pr.resolve(choice);
+}
+function cancelPendingReaction() { settleReaction(null); }
 function showReactionModal(prompts) {
+  cancelPendingReaction(); // only one modal can own the turn
   return new Promise((resolve) => {
     const overlay = div('overlay reaction-overlay');
     const panel = div('overlay-panel');
@@ -2344,16 +2374,23 @@ function showReactionModal(prompts) {
     panel.appendChild(h('div', 'muted', 'Pick a reaction (uses your reaction for this round), or pass.'));
     for (const p of prompts) {
       for (const opt of p.options) {
-        const b = btn(opt.label, () => { overlay.remove(); resolve(opt); }, 'primary');
+        const b = btn(opt.label, () => settleReaction(opt), 'primary');
         b.style.margin = '4px 0';
         panel.appendChild(b);
       }
     }
-    const pass = btn('Pass', () => { overlay.remove(); resolve(null); }, 'subtle');
+    const pass = btn('Pass', () => settleReaction(null), 'subtle');
     panel.appendChild(div('row-center', pass));
     overlay.appendChild(panel);
+    pendingReaction = { overlay, resolve };
     showOverlay(overlay);
   });
+}
+
+function clearCombatTimers() {
+  if (enemyTimer) { clearTimeout(enemyTimer); enemyTimer = null; }
+  if (playerMoveTimer) { clearTimeout(playerMoveTimer); playerMoveTimer = null; }
+  cancelPendingReaction();
 }
 
 function applyReactionChoice(combat, choice) {
@@ -2406,6 +2443,7 @@ export function driveEnemySteps(combat, u, steps, i = 0) {
     const pre = reactionPromptsForStep(combat, u, step);
     if (pre.length) {
       showReactionModal(pre).then((choice) => {
+        if (G.combat !== combat) { resolve(); return; }
         if (choice) applyReactionChoice(combat, choice);
         if (combat.over || u.dead) { resolve(); return; }
         if (combat._sentinelStop) { combat._sentinelStop = false; resolve(); return; } // Sentinel froze the enemy
@@ -2414,6 +2452,7 @@ export function driveEnemySteps(combat, u, steps, i = 0) {
         const post = reactionPromptsAfterStep(combat, u, step, null);
         if (post.length && !combat.over && !u.dead) {
           showReactionModal(post).then((choice2) => {
+            if (G.combat !== combat) { resolve(); return; }
             if (choice2) applyReactionChoice(combat, choice2);
             refresh();
             stepDone();
@@ -2431,6 +2470,7 @@ export function driveEnemySteps(combat, u, steps, i = 0) {
     const post = reactionPromptsAfterStep(combat, u, step, hpBefore);
     if (post.length && !combat.over && !u.dead) {
       showReactionModal(post).then((choice) => {
+        if (G.combat !== combat) { resolve(); return; }
         if (choice) applyReactionChoice(combat, choice);
         refresh();
         stepDone();
@@ -2474,8 +2514,7 @@ function runEnemyTurns() {
 }
 
 function combatEnded() {
-  if (enemyTimer) { clearTimeout(enemyTimer); enemyTimer = null; }
-  if (playerMoveTimer) { clearTimeout(playerMoveTimer); playerMoveTimer = null; }
+  clearCombatTimers();
   closeRadial();
   const combat = G.combat;
   if (!combat || combat._ended) return; // guard: console skip + timers can race
@@ -2514,10 +2553,16 @@ function render() {
   const ch = canvas.parentElement.clientHeight || 500;
   const scale = Math.min(cw / (combat.w * TILE_SIZE), ch / (combat.h * TILE_SIZE));
   cs.scale = scale;
-  canvas.width = combat.w * TILE_SIZE * scale;
-  canvas.height = combat.h * TILE_SIZE * scale;
-  canvas.style.width = canvas.width + 'px';
-  canvas.style.height = canvas.height + 'px';
+  // Assigning canvas.width/height reallocates the backing store and resets the
+  // 2d context state, so only do it when the size actually changed.
+  const bw = Math.max(1, Math.round(combat.w * TILE_SIZE * scale));
+  const bh = Math.max(1, Math.round(combat.h * TILE_SIZE * scale));
+  if (canvas.width !== bw || canvas.height !== bh) {
+    canvas.width = bw;
+    canvas.height = bh;
+    canvas.style.width = bw + 'px';
+    canvas.style.height = bh + 'px';
+  }
   ctx.imageSmoothingEnabled = false;
 
   // tiles
@@ -3907,6 +3952,7 @@ export function handleCombatClick(canvas, evt) {
   const sy = (evt.clientY - rect.top) / cs.scale;
   const tx = Math.floor(sx / TILE_SIZE), ty = Math.floor(sy / TILE_SIZE);
   if (!Combat.inBounds(combat, tx, ty)) return;
+  if (cs.hover && cs.hover.x === tx && cs.hover.y === ty) return; // same tile: nothing to redraw
   cs.hover = { x: tx, y: ty };
   // live path preview while hovering in idle mode
   cs.hoverPath = null;

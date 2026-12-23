@@ -284,11 +284,15 @@ export function attacksPerAction(classId, level) {
 
 export function spellSlotsAt(classId, level) {
   const cls = CLASS_MAP[classId];
-  if (cls.fullCaster) return FULL_CASTER_SLOTS[level].slice();
-  if (cls.halfCaster) return HALF_CASTER_SLOTS[level].slice();
+  if (!cls) return [0, 0, 0, 0, 0];
+  // Levels outside 1-20 (corrupt save, homebrew) must not throw.
+  const lvl = Math.max(0, Math.min(20, Math.floor(Number(level) || 0)));
+  if (cls.fullCaster) return (FULL_CASTER_SLOTS[lvl] || [0, 0, 0, 0, 0]).slice();
+  if (cls.halfCaster) return (HALF_CASTER_SLOTS[lvl] || [0, 0, 0, 0, 0]).slice();
   return [0, 0, 0, 0, 0];
 }
 
 export function pactSlotsAt(level) {
-  return WARLOCK_SLOTS[level] ? WARLOCK_SLOTS[level].slice() : [0, 0, 0, 0, 0];
+  const lvl = Math.max(0, Math.min(20, Math.floor(Number(level) || 0)));
+  return WARLOCK_SLOTS[lvl] ? WARLOCK_SLOTS[lvl].slice() : [0, 0, 0, 0, 0];
 }
