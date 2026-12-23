@@ -190,7 +190,7 @@ function drawCell(ctx, cfg, index, t = {}) {
 // Placement of each sheet layer in avatar space (tuned against the assembled
 // body: face box x22-62 y34-79, torso y72-125).
 export const LAYER = {
-  eyes: { scale: 0.72, dx: 1, dy: 14 },
+  eyes: { scale: 0.72, dx: 12, dy: 14 },
   top: { scale: 0.68, dx: 13, dy: 66 },
   bottom: { scale: 0.68, dx: 13, dy: 98 },
   shoes: { scale: 0.68, dx: 13, dy: 116 },
@@ -227,21 +227,29 @@ export function drawBody(ctx, app) {
   if (torso) {
     try { ctx.drawImage(torso, tx, ty, torsoPart.img.naturalWidth * s, torsoPart.img.naturalHeight * s); } catch (e) { /* noop */ }
   }
-  // arms (mirrored pair)
+  // arms: one on each side of the torso, each anchored at its shoulder so the
+  // hand extends outward away from the body. The arm sprite is a left arm
+  // (shoulder on the left of the sprite, hand to the right), so the viewer's
+  // right side (character's left arm) is drawn normally and the viewer's left
+  // side (character's right arm) is mirrored. The previous code mirrored the
+  // wrong side and anchored by the hand, so both arms were attached backwards.
   if (armPart.state === 'ready' && armPart.img) {
     const arm = tinted(armPart.img, skin, `a_${preset.arm}_${skin}`, skinCache);
     if (arm) {
       const aw = armPart.img.naturalWidth * s;
       const ah = armPart.img.naturalHeight * s;
-      const axR = tx + torsoPart.img.naturalWidth * s - BODY.armShoulder.x * s;
+      const shoulderL = tx + BODY.armShoulder.x * s;
+      const shoulderR = tx + torsoPart.img.naturalWidth * s - BODY.armShoulder.x * s;
       const ay = ty + BODY.armShoulder.y * s;
       try {
+        // character's left arm (viewer's right): normal, shoulder at right shoulder, hand outward right
+        ctx.drawImage(arm, shoulderR - BODY.armShoulder.x * s, ay, aw, ah);
+        // character's right arm (viewer's left): mirrored, shoulder at left shoulder, hand outward left
         ctx.save();
-        ctx.translate(axR, ay);
+        ctx.translate(shoulderL + BODY.armShoulder.x * s, ay);
         ctx.scale(-1, 1);
-        ctx.drawImage(arm, -aw, 0, aw, ah);
+        ctx.drawImage(arm, 0, 0, aw, ah);
         ctx.restore();
-        ctx.drawImage(arm, tx + BODY.armShoulder.x * s - aw + aw * 0.02, ay, aw, ah);
       } catch (e) { /* noop */ }
     }
   }

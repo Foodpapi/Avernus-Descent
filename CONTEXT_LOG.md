@@ -650,12 +650,21 @@ codes matter. Do NOT run suites through `headless.js` — that file is its own s
   skips `src/data/*.zip` and the reference images.
 - Full battery green (32 suites + headless). Cache stamp is **v=63**; hard-refresh.
 
+## 10.13 Avatar body-part and feature alignment fixes — v=64 (2026-12-23)
+
+- **Root cause:** the other-AI rework of `src/render/avatar.js` (v=63) assembled the MapleStory chibi with two alignment bugs. (1) The arm sprite is a left arm (shoulder on the left of the sprite, hand to the right), but `drawBody` mirrored the viewer's-right arm and drew the viewer's-left arm normal, then anchored both by the hand instead of the shoulder — so both arms attached backwards (hand at the torso, shoulder floating outward) and left/right were swapped. (2) `LAYER.eyes` drew the eye cell at `dx: 1`, landing the eyes at `~31` vs the face center `42` — about 11 px up-and-left of the face.
+- **Changes:**
+  - `drawBody` arms: anchor each arm at its shoulder point on the torso; the viewer's-right side (character's left arm) is drawn normal and the viewer's-left side (character's right arm) is mirrored, so both shoulders sit on the torso and both hands extend outward.
+  - `LAYER.eyes`: `dx` moved from `1` to `12` so eye content centers on the face (centroid now `41.9` vs face center `42`, offset `-0.1` instead of `-11.1`).
+  - Hair is unchanged: `drawMsHair` already aligns the hair's baked-in face oval to the head's face at `FACE`, so it was centered; the perceived hair drift was the misplaced eyes.
+- **Verification:** `npm test` exit 0 (32 suites + headless, same 10W/30L report); `node tools/build.js` OK. Cache stamp bumped to **v=64**; hard-refresh to see it.
+
 ## 11. How to Resume in a New Chat
 
 Start a new conversation and say something like:
 
 "Continue Avernus Descent at `/home/user/avernus-descent`. Read CONTEXT_LOG.md first.
-Latest shipped work is **v=63** (MapleStory chibi avatar). Previous: **v=62** (MapleStory hair sheet); **v=61** (pre-made CC0 hair sprites); **v=60** (anime/Toriyama portrait pass); **v=59** (BG3-style appearance editor); **v=58** (creation-screen portraits); **v=57** (optimization + correctness sweep); **v=56** (combat log prints initiative and auto-scrolls); **v=55** (Magic Missile darts are guided — they curve around intervening
+Latest shipped work is **v=64** (avatar body-part and feature alignment fixes). Previous: **v=63** (MapleStory chibi avatar); **v=62** (MapleStory hair sheet); **v=61** (pre-made CC0 hair sprites); **v=60** (anime/Toriyama portrait pass); **v=59** (BG3-style appearance editor); **v=58** (creation-screen portraits); **v=57** (optimization + correctness sweep); **v=56** (combat log prints initiative and auto-scrolls); **v=55** (Magic Missile darts are guided — they curve around intervening
 creatures/objects and always hit the chosen target, per 5e). Stay ready for the next play-test bug or polish request."
 
 The workspace (including this file and `.git`) persists across chats. GitHub

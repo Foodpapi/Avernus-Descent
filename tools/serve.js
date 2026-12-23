@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
-const PORT = process.env.PORT || 8080;
+const PORT = process.env.PORT || 4982;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
