@@ -30,7 +30,7 @@ const u = (id, x, y) => ({ id, x, y });
   step('same-row units sort by X for stable order');
 }
 
-// Full-columns: strict top-to-bottom draw order.
+// The camera looks along the diagonal: x+y is the distance towards it.
 {
   const units = [
     u('goblin', 2, 1),
@@ -39,11 +39,11 @@ const u = (id, x, y) => ({ id, x, y });
     u('wolf', 1, 7),
   ];
   const order = ui.sortedUnitsForRender(units);
-  const ys = order.map(x => x.y);
+  const ys = order.map(x => x.x + x.y);
   const sortedYs = [...ys].sort((p, q) => p - q);
   assert(JSON.stringify(ys) === JSON.stringify(sortedYs),
-    `draw order must follow Y ascending (got ${ys.join(',')})`);
-  step('mixed formation draws strictly top-to-bottom by Y');
+    `draw order must follow x+y ascending (got ${ys.join(',')})`);
+  step('mixed formation draws strictly back to front');
 }
 
 // The input array must not be mutated (renderer safety).

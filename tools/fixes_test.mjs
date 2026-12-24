@@ -145,7 +145,7 @@ function mkBattle(units) {
   };
   const radialBtn = (labelPart) => [...document.querySelectorAll('.radial .radial-btn')].find(b => b.textContent.includes(labelPart));
   const canvas = document.querySelector('#combat-canvas');
-  const tileXY = (tx, ty) => ({ clientX: ((tx + 0.5) / combat.w) * canvas.width, clientY: ((ty + 0.5) / combat.h) * canvas.height, button: 0 });
+  const tileXY = (tx, ty) => { const c = ui.combatTilePoint(tx, ty); return { clientX: c.x, clientY: c.y, button: 0 }; };
 
   // reach the hero's turn
   let heroTurn = false;

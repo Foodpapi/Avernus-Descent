@@ -43,7 +43,8 @@ hand-off log and source of truth for what shipped — read it before starting wo
 - Do not blanket-`sed` `document.body.appendChild(overlay)` in `src/ui.js`; overlay layering is
   deliberate.
 - Preserve existing data counts and sound/art slots; many tests assert them.
-- `src/data/build.png` is an unrelated isometric room sheet — leave it alone.
+- `src/data/build.png` is the source sheet for the isometric tiles; never edit it. Recut with
+  `python3 tools/art/cut_iso.py`, and place or click tiles only through `src/render/iso.js`.
 - Never commit secrets or `.env` files.
 
 ## Verification

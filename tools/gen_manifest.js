@@ -52,6 +52,10 @@ for (const scene of ['hub', 'camp']) {
   add(`tiles/${scene}_elevation_2.png`, 'tile', `${scene} scene high ground bluff (optional)`, 56, 56);
 }
 
+// ---- isometric block faces and scenery (cut by tools/art/cut_iso.py) ----
+add('iso/tiles.png', 'tile', 'isometric block faces (atlas, see src/render/isoart.js)', 512, 512);
+add('iso/props.png', 'object', 'isometric scenery (atlas, see src/render/isoart.js)', 640, 309);
+
 // ---- objects ----
 for (const o of obstacles) add(`objects/${o.id}.png`, 'object', o.name, 56, 56);
 

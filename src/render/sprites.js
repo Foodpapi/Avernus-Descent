@@ -590,6 +590,23 @@ function drawObjectArt(ctx2, art, cw, ch) {
   ctx2.imageSmoothingEnabled = false;
 }
 
+// An object's art as a floating sprite ({_dispW,_dispH} in design px), or null
+// while it is still loading or when the file does not exist.
+export function objectSprite(id) {
+  const key = 'object_' + id;
+  if (cache.has(key)) return cache.get(key);
+  const p = `objects/${id}.png`;
+  const art = getCached(p);
+  if (!art) { loadAsset(p); return null; }
+  const dims = objectArtCanvas(art, objectDisplayWidth(OBSTACLES[id]));
+  const c = makeCanvas(dims.cw, dims.ch);
+  drawObjectArt(c.getContext('2d'), art, dims.cw, dims.ch);
+  c._dispW = dims.w;
+  c._dispH = dims.h;
+  cache.set(key, c);
+  return c;
+}
+
 export function unitDisplayWidth(u) {
   const char = u && u.char;
   let size = 'medium';

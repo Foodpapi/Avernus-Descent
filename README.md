@@ -1,6 +1,6 @@
 # ⚔ Avernus Descent
 
-A 2D top-down, turn-based tactical roguelike built on **D&D 5e rules** — inspired by Baldur's Gate 3 and classic roguelikes. You forge a hero, descend through random battle floors in ever-changing locations, loot what you can, and spend your soul shards on things death cannot take.
+A turn-based tactical roguelike with 2D sprites on an isometric 3D-style battlefield, built on **D&D 5e rules** — inspired by Baldur's Gate 3 and classic roguelikes. You forge a hero, descend through random battle floors in ever-changing locations, loot what you can, and spend your soul shards on things death cannot take.
 
 **Play it:** run `node tools/serve.js` and open `http://localhost:8080` — or just serve the folder with any static server (pure ES modules, zero dependencies, no build step).
 

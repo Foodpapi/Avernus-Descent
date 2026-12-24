@@ -178,7 +178,7 @@ function makeFoe(name, x, y) {
   };
   const radialBtn = (labelPart) => [...document.querySelectorAll('.radial .radial-btn')].find(b => b.textContent.includes(labelPart));
   const canvas = document.querySelector('#combat-canvas');
-  const tileXY = (tx, ty) => ({ clientX: ((tx + 0.5) / combat.w) * canvas.width, clientY: ((ty + 0.5) / combat.h) * canvas.height, button: 0 });
+  const tileXY = (tx, ty) => { const c = ui.combatTilePoint(tx, ty); return { clientX: c.x, clientY: c.y, button: 0 }; };
 
   let heroTurn = false;
   for (let i = 0; i < 160 && !heroTurn && !combat.over; i++) {
@@ -306,7 +306,7 @@ function makeFoe(name, x, y) {
   const canvas = document.querySelector('#combat-canvas');
   // Enter recast targeting the same way the spellbook does, then hover a tile.
   // handleCombatClick re-renders; a throw here means the overlay is broken.
-  const tileXY = (tx, ty) => ({ clientX: ((tx + 0.5) / combat.w) * canvas.width, clientY: ((ty + 0.5) / combat.h) * canvas.height });
+  const tileXY = (tx, ty) => { const c = ui.combatTilePoint(tx, ty); return { clientX: c.x, clientY: c.y }; };
   try {
     // CS is module-private; drive it through the public click + recast path
     // by opening the spellbook row if present, else by simulating hover after

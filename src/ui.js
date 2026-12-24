@@ -15,7 +15,9 @@ import { portraitCanvas } from './render/sprites.js';
 import { SKIN_TONES, HAIR_COLORS, BODY_PRESETS, EYE_STYLES, OUTFIT_GROUPS, FITS, raceStyle, hairStylesFor, defaultAppearance, randomAppearance, drawPortrait, drawHairThumb, drawEyeThumb, drawOutfitThumb, onAvatarAssetsChanged, appearanceSummary } from './render/appearance.js';
 import { LOCATIONS, LOCATION_MAP, OBSTACLES, obstacleBlocksProjectile } from './data/locations.js';
 import { FEATS, FEAT_MAP, ELEMENT_CHOICES } from './data/feats.js';
-import { drawTile, drawUnitSprite, TILE_SIZE, SPRITE_W, SPRITE_H } from './render/sprites.js';
+import { drawUnitSprite } from './render/sprites.js';
+import { HW, HH, makeView, viewRatio, project, groundZ, tileCenter, pick, Decals, drawScene, ellipse, isCovered } from './render/iso.js';
+import { isoTheme } from './data/isothemes.js';
 import * as Combat from './5e/combat.js';
 import * as Actions from './5e/combat_actions.js';
 import { performAction } from './5e/turn.js';
@@ -1038,25 +1040,59 @@ export function hubScreen() {
 }
 
 // ============================== WALKABLE SCENES (Hub / Camp / Town) ==============================
-const WALK_TILE = 32;
+const UNIT_SCALE = 1.35; // unit art is sized for the old 28px square; tiles are wider now
+const WALK_HINT = '🕹 WASD / arrows to move (W ↗ · D ↘ · S ↙ · A ↖) · click a tile to walk there · [E] interact';
 const CLASS_EMOJI = {
   barbarian: '💪', bard: '🎵', cleric: '✨', druid: '🌿', fighter: '⚔', monk: '👊',
   paladin: '🛡', ranger: '🏹', rogue: '🗡', sorcerer: '🔮', warlock: '😈', wizard: '🧙',
 };
 
-function walkLoc(state) {
-  // Walk scenes prefer their own optional tileset (tiles/hub_*, tiles/camp_*)
-  // and fall back to reusing an existing location's tiles (hub→town, camp→forest)
-  // so the scenes are never stuck with procedural placeholders.
-  const FALLBACK = { hub: 'town', camp: 'forest', town: 'town' };
+function walkMap(state) {
   return {
-    id: 'walk-' + state.mapId,
-    artId: state.mapId,
-    fallbackArtId: FALLBACK[state.mapId] || null,
-    ground: state.base.ground,
-    wall: state.base.wall,
-    cliff: state.base.wall,
+    w: state.w, h: state.h, grid: state.isoGrid || (state.isoGrid = state.grid.map((row, y) => row.map((t, x) => ({
+      ground: state.base.ground[(x * 7 + y * 13) % state.base.ground.length], obstacle: t.obstacle, elevation: 0, hazard: null,
+    })))),
+    loc: { ground: state.base.ground },
+    theme: isoTheme('walk-' + state.mapId),
+    sight: () => 'clear',
   };
+}
+
+// Where a walk tile is on the canvas, in CSS px (null outside a walk scene).
+export function walkTilePoint(tx, ty) {
+  return G.walk && G.walk.view ? tileCenter(G.walk.view, walkMap(G.walk), tx, ty) : null;
+}
+
+// Give a canvas its CSS size and a backing store dense enough to look sharp.
+// Returns the pixel ratio; the context is left scaled so callers draw in CSS px.
+function sizeCanvas(canvas, ctx, cw, ch) {
+  const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+  const bw = Math.max(1, Math.round(cw * dpr)), bh = Math.max(1, Math.round(ch * dpr));
+  // Assigning width/height reallocates the store, so only when it changed.
+  if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
+  canvas.style.width = cw + 'px';
+  canvas.style.height = ch + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return dpr;
+}
+
+// A unit's sprite standing on the tile centred at c. Returns its box.
+function drawStanding(ctx, view, sp, c, alpha = 1) {
+  const w = (sp._dispW || sp.width) * UNIT_SCALE * view.s;
+  const h = (sp._dispH || sp.height) * UNIT_SCALE * view.s;
+  const box = { x: c.x - w / 2, y: c.y + HH * 0.4 * view.s - h, w, h };
+  ctx.globalAlpha = alpha;
+  ctx.imageSmoothingEnabled = !!sp._isArt;
+  ctx.drawImage(sp, box.x, box.y, w, h);
+  ctx.imageSmoothingEnabled = true;
+  ctx.globalAlpha = 1;
+  return box;
+}
+
+function drawFootShadow(ctx, view, c, w = 13) {
+  ctx.fillStyle = 'rgba(8,6,16,0.35)';
+  ellipse(ctx, c.x, c.y + 3 * view.s, w * view.s, w * 0.6 * view.s);
+  ctx.fill();
 }
 
 function walkScene(kind) {
@@ -1150,19 +1186,15 @@ function buildWalkDom(kind) {
   const wrap = div('walk-canvas-wrap');
   const canvas = el('canvas');
   canvas.id = 'walk-canvas';
-  canvas.width = walk.w * WALK_TILE;
-  canvas.height = walk.h * WALK_TILE;
   wrap.appendChild(canvas);
   const npcLayer = div('walk-npc-layer');
-  npcLayer.style.width = (walk.w * WALK_TILE) + 'px';
-  npcLayer.style.height = (walk.h * WALK_TILE) + 'px';
   wrap.appendChild(npcLayer);
   root.appendChild(wrap);
 
   // hud prompt
   const hud = div('walk-hud');
   hud.id = 'walk-hud';
-  hud.appendChild(h('span', 'walk-prompt', '🕹 WASD / arrows to move · click a tile to walk there · [E] interact'));
+  hud.appendChild(h('span', 'walk-prompt', WALK_HINT));
   if (kind === 'camp' || kind === 'town') {
     hud.appendChild(btn('📜 Your Sheet', () => { if (G.meta.hero) campfireSheetModal(G.meta.hero); }, 'subtle'));
     hud.appendChild(btn('⚔ Lineup', () => openLineupOverlay(), 'subtle'));
@@ -1173,8 +1205,9 @@ function buildWalkDom(kind) {
   // canvas click = move (or talk via npc click)
   canvas.addEventListener('click', (e) => {
     const rect = canvas.getBoundingClientRect();
-    const tx = Math.floor((e.clientX - rect.left) / WALK_TILE);
-    const ty = Math.floor((e.clientY - rect.top) / WALK_TILE);
+    const at = walk.view && pick(walk.view, walkMap(walk), e.clientX - rect.left, e.clientY - rect.top);
+    if (!at) return;
+    const { x: tx, y: ty } = at;
     if (!isWalkable(walk, tx, ty)) return;
     const npc = npcAt(walk, tx, ty);
     if (npc) { npcClick(npc); return; }
@@ -1191,49 +1224,32 @@ export function renderWalk() {
   const canvas = $('#walk-canvas');
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
-  const loc = walkLoc(walk);
-  for (let y = 0; y < walk.h; y++) {
-    for (let x = 0; x < walk.w; x++) {
-      const t = walk.grid[y][x];
-      const ground = loc.ground[(x * 7 + y * 13) % loc.ground.length];
-      const tile = { ground, obstacle: t.obstacle, elevation: 0, hazard: null };
-      const sprite = drawTile(tile, loc);
-      const baseX = x * WALK_TILE, baseY = y * WALK_TILE;
-      if (sprite._hasArt) ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(sprite, baseX, baseY);
-      if (sprite._hasArt) ctx.imageSmoothingEnabled = false;
-      // Object art that was drawn FLOATING (units-style) is stashed on the
-      // base tile canvas as `_objSprite`. Composite it on top at its true
-      // aspect, bottom-anchored to the tile, with bilinear smoothing.
-      if (sprite._objSprite && sprite._objSprite._isArt) {
-        const obj = sprite._objSprite;
-        const ow = obj._dispW || obj.width;
-        const oh = obj._dispH || obj.height;
-        const ox = baseX + (WALK_TILE - ow) / 2;
-        const oy = baseY + WALK_TILE - oh;
-        ctx.imageSmoothingEnabled = true;
-        ctx.drawImage(obj, ox, oy, ow, oh);
-        ctx.imageSmoothingEnabled = false;
-      }
-    }
+  const map = walkMap(walk);
+  // fill the column, but keep the whole scene and its prompt on one screen
+  const banner = document.querySelector('.walk-banner');
+  const room = (banner && banner.offsetWidth) || 720;
+  const tall = Math.max(300, ((typeof window !== 'undefined' && window.innerHeight) || 800) - 210);
+  const cw = Math.round(Math.min(room - 4, tall / viewRatio(map)));
+  const ch = Math.round(cw * viewRatio(map));
+  const dpr = sizeCanvas(canvas, ctx, cw, ch);
+  const view = walk.view = makeView(map, cw, ch, dpr);
+
+  const decals = new Decals(map);
+  const actors = [];
+  for (const npc of walk.npcs) {
+    if (!npc.active) continue;
+    decals.ring(npc.x, npc.y, 'rgba(255,255,255,0.35)', 1.2, 0.12);
+    if (!npc.char) continue; // the others are drawn by the DOM layer
+    actors.push({ x: npc.x, y: npc.y, draw: (c) => { drawFootShadow(ctx, view, c); drawStanding(ctx, view, drawUnitSprite({ char: npc.char }), c); } });
   }
-  // hero
   const hero = G.meta && G.meta.hero;
   if (hero) {
-    const sp = drawUnitSprite({ char: hero });
-    // bottom-anchored at the unit's display size (art may rise above the tile)
-    const spw = sp._dispW || sp.width;
-    const sph = sp._dispH || sp.height;
-    const spx = walk.x * WALK_TILE + (WALK_TILE - spw) / 2;
-    const spy = (walk.y + 1) * WALK_TILE - sph;
-    if (sp._isArt) ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(sp, spx, spy, spw, sph);
-    if (sp._isArt) ctx.imageSmoothingEnabled = false;
-    // facing ring
-    ctx.strokeStyle = 'rgba(255,232,60,0.8)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(walk.x * WALK_TILE + 2, walk.y * WALK_TILE + 2, WALK_TILE - 4, WALK_TILE - 4);
+    decals.fill(walk.x, walk.y, 'rgba(255,232,60,0.22)');
+    decals.ring(walk.x, walk.y, 'rgba(255,232,60,0.9)', 2);
+    actors.push({ x: walk.x, y: walk.y, draw: (c) => { drawFootShadow(ctx, view, c); drawStanding(ctx, view, drawUnitSprite({ char: hero }), c); } });
   }
+  drawScene(ctx, view, { map, decals, actors });
+  if (hero && isCovered(map, walk.x, walk.y)) drawStanding(ctx, view, drawUnitSprite({ char: hero }), tileCenter(view, map, walk.x, walk.y), 0.45);
   syncNpcDom();
 }
 
@@ -1247,18 +1263,21 @@ function syncNpcDom() {
     if (!npc) el.remove();
   }
   const near = npcNear(walk);
+  const map = walkMap(walk);
+  layer.style.setProperty('--iso', clamp(walk.view.s / 1.3, 0.5, 1).toFixed(2)); // badges shrink with the scene
   for (const npc of walk.npcs) {
     if (!npc.active) continue;
     let elNode = layer.querySelector(`[data-uid="${npc.uid}"]`);
     if (!elNode) {
-      elNode = div('walk-npc');
+      elNode = div('walk-npc' + (npc.char ? ' walk-npc-body' : ''));
       elNode.dataset.uid = npc.uid;
       elNode.innerHTML = `<div class="walk-npc-emoji">${npc.emoji}</div><div class="walk-npc-name">${npc.name}</div>`;
       elNode.addEventListener('click', () => npcClick(npc));
       layer.appendChild(elNode);
     }
-    elNode.style.left = (npc.x * WALK_TILE + WALK_TILE / 2) + 'px';
-    elNode.style.top = (npc.y * WALK_TILE + 4) + 'px';
+    const at = tileCenter(walk.view, map, npc.x, npc.y);
+    elNode.style.left = at.x + 'px';
+    elNode.style.top = at.y + 'px';
     elNode.classList.toggle('walk-near', near === npc);
   }
   // prompt
@@ -1267,7 +1286,7 @@ function syncNpcDom() {
     const prompt = hud.querySelector('.walk-prompt');
     if (prompt) prompt.textContent = near
       ? `[E] Talk to ${near.name} · WASD / arrows to move`
-      : '🕹 WASD / arrows to move · click a tile to walk there · [E] interact';
+      : WALK_HINT;
   }
 }
 
@@ -1607,7 +1626,7 @@ export function combatScreen() {
     hover: null,
     reachable: null,
     flash: {},
-    scale: 2,
+    view: null, // isometric projection, set by render()
     radial: null,
   };
 
@@ -1995,14 +2014,13 @@ function positionRadial() {
   if (!u || combat.over) { closeRadial(); return; }
   const wrap = document.querySelector('.canvas-wrap');
   if (!wrap) return;
-  const scale = CS.scale || 1;
-  const tilePx = TILE_SIZE * scale;
-  const cx = (u.x + 0.5) * tilePx;
-  const cy = (u.y + 0.5) * tilePx;
-  const btnSize = Math.max(46, Math.round(tilePx * 1.15));
+  if (!CS.view) return;
+  const { x: cx, y: footY } = tileCenter(CS.view, combatMap(combat), u.x, u.y);
+  const cy = footY - 16 * CS.view.s; // around the body, not the feet
+  const btnSize = Math.max(46, Math.round(32 * CS.view.s));
   const R = btnSize * 1.45;
-  const wrapW = wrap.clientWidth || (CS.canvas && CS.canvas.width) || 800;
-  const wrapH = wrap.clientHeight || (CS.canvas && CS.canvas.height) || 600;
+  const wrapW = wrap.clientWidth || CS.view.cw;
+  const wrapH = wrap.clientHeight || CS.view.ch;
   const ccx = Math.min(Math.max(cx, R + btnSize / 2 + 4), Math.max(R + btnSize / 2 + 4, wrapW - R - btnSize / 2 - 4));
   const ccy = Math.min(Math.max(cy, R + btnSize / 2 + 4), Math.max(R + btnSize / 2 + 4, wrapH - R - btnSize / 2 - 4));
   radialEl.style.left = ccx + 'px';
@@ -2821,11 +2839,55 @@ function combatEnded() {
   }
 }
 
-// Painter's-algorithm layering for units: a unit further DOWN the screen
-// (higher Y) is "closer to the camera" and must draw on top of units above
-// it. X breaks same-row ties so the order stays stable.
+// Painter's-algorithm layering for units: the camera looks along the map's
+// diagonal, so a unit with a larger x+y is closer to it and must draw on top.
+// X breaks ties so the order stays stable.
 export function sortedUnitsForRender(units) {
-  return [...units].sort((a, b) => (a.y - b.y) || (a.x - b.x));
+  return [...units].sort((a, b) => ((a.x + a.y) - (b.x + b.y)) || (a.x - b.x));
+}
+
+// The battlefield as the isometric renderer wants it.
+function combatMap(combat) {
+  const raised = new Map();
+  for (const e of combat.effects || []) if (e.type === 'stone_wall') raised.set(e.y * combat.w + e.x, 1.6);
+  return {
+    w: combat.w, h: combat.h, grid: combat.grid, loc: combat.loc, theme: isoTheme(combat.loc.id), raised,
+    sight: (x, y) => {
+      if (combat.revealed) return 'clear';
+      const t = combat.grid[y][x];
+      if (t.visible) return 'clear';
+      // Nobody "sees" the wall tile itself, so it is lit by the floor beside it.
+      if (t.obstacle === 'wall') {
+        for (let j = y - 1; j <= y + 1; j++) for (let i = x - 1; i <= x + 1; i++) if (combat.grid[j] && combat.grid[j][i] && combat.grid[j][i].visible) return 'clear';
+      }
+      return t.discovered ? 'dim' : 'hidden';
+    },
+  };
+}
+
+// Where a battlefield tile is on the canvas, in CSS px (null before the first render).
+export function combatTilePoint(tx, ty) {
+  return CS && CS.view && G.combat ? tileCenter(CS.view, combatMap(G.combat), tx, ty) : null;
+}
+
+const TARGETS_UNITS = new Set(['attack', 'recast_hex', 'ability_target', 'ally', 'item']);
+
+// The tile meant by a pointer position. Sprites stand taller than their tile,
+// so pointing at someone's body means them — unless the ground behind is a
+// better reading (an occupied tile, a place to walk to, a blast to aim).
+function combatTileAt(px, py) {
+  const cs = CS, combat = G.combat;
+  if (!cs || !cs.view || !combat) return null;
+  const at = pick(cs.view, combatMap(combat), px, py);
+  if (at && Combat.unitAt(combat, at.x, at.y)) return at;
+  const sp = cs.mode === 'spell' && cs.pending ? SPELL_MAP[cs.pending.spellId] : null;
+  const wantsUnit = TARGETS_UNITS.has(cs.mode) || (sp && ['ranged', 'melee', 'ally'].includes(sp.mode));
+  const wantsGround = cs.mode === 'idle' && at && cs.reachable && cs.reachable.has(at.y * combat.w + at.x);
+  if (wantsUnit || (cs.mode === 'idle' && !wantsGround)) {
+    const hit = (cs.bodies || []).filter(b => px >= b.x + b.w * 0.15 && px <= b.x + b.w * 0.85 && py >= b.y + b.h * 0.05 && py <= b.y + b.h).pop();
+    if (hit) return { x: hit.tx, y: hit.ty };
+  }
+  return at;
 }
 
 // ------- Canvas render -------
@@ -2836,180 +2898,76 @@ function render() {
   const canvas = cs.canvas;
   const ctx = cs.ctx;
   const cw = canvas.parentElement.clientWidth || 800;
-  const ch = canvas.parentElement.clientHeight || 500;
-  const scale = Math.min(cw / (combat.w * TILE_SIZE), ch / (combat.h * TILE_SIZE));
-  cs.scale = scale;
-  // Assigning canvas.width/height reallocates the backing store and resets the
-  // 2d context state, so only do it when the size actually changed.
-  const bw = Math.max(1, Math.round(combat.w * TILE_SIZE * scale));
-  const bh = Math.max(1, Math.round(combat.h * TILE_SIZE * scale));
-  if (canvas.width !== bw || canvas.height !== bh) {
-    canvas.width = bw;
-    canvas.height = bh;
-    canvas.style.width = bw + 'px';
-    canvas.style.height = bh + 'px';
-  }
-  ctx.imageSmoothingEnabled = false;
+  const ch = canvas.parentElement.clientHeight || 600;
+  const dpr = sizeCanvas(canvas, ctx, cw, ch);
+  const map = combatMap(combat);
+  const view = cs.view = makeView(map, cw, ch, dpr);
+  const scale = view.s;
 
-  // tiles
-  for (let y = 0; y < combat.h; y++) {
-    for (let x = 0; x < combat.w; x++) {
-      const t = combat.grid[y][x];
-      const dx = x * TILE_SIZE * scale, dy = y * TILE_SIZE * scale;
-      if (!t.discovered && !combat.revealed) {
-        ctx.fillStyle = '#0a0a12';
-        ctx.fillRect(dx, dy, TILE_SIZE * scale, TILE_SIZE * scale);
-        continue;
-      }
-      const sprite = drawTile(t, combat.loc);
-      if (sprite._hasArt) ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(sprite, dx, dy, TILE_SIZE * scale, TILE_SIZE * scale);
-      if (sprite._hasArt) ctx.imageSmoothingEnabled = false;
-      // Object art that was drawn FLOATING (units-style) is stashed on the
-      // base tile canvas as `_objSprite`. Composite it on top at its true
-      // aspect, bottom-anchored to the tile, with bilinear smoothing.
-      if (sprite._objSprite && sprite._objSprite._isArt) {
-        const obj = sprite._objSprite;
-        const ow = (obj._dispW || obj.width) * scale;
-        const oh = (obj._dispH || obj.height) * scale;
-        const ox = dx + (TILE_SIZE * scale - ow) / 2;
-        const oy = dy + TILE_SIZE * scale - oh;
-        ctx.imageSmoothingEnabled = true;
-        ctx.drawImage(obj, ox, oy, ow, oh);
-        ctx.imageSmoothingEnabled = false;
-      }
-      if (!t.visible && !combat.revealed) {
-        ctx.fillStyle = 'rgba(8,8,16,0.55)';
-        ctx.fillRect(dx, dy, TILE_SIZE * scale, TILE_SIZE * scale);
-      }
-      // Object HP bars — scaled to the object's footprint (a chair isn't a full-width bar).
-      if (t.maxHp && t.hp != null && (t.visible || combat.revealed || t.discovered)) {
-        const ob = t.obstacle ? OBSTACLES[t.obstacle] : null;
-        const barScale = (ob && ob.barScale) || 0.55;
-        const bw = TILE_SIZE * scale * barScale;
-        const bh = 2 * scale;
-        const bx = dx + (TILE_SIZE * scale - bw) / 2;
-        const by = dy + TILE_SIZE * scale - 5 * scale;
-        ctx.fillStyle = 'rgba(0,0,0,0.7)';
-        ctx.fillRect(bx, by, bw, bh);
-        const ratio = clamp(t.hp / t.maxHp, 0, 1);
-        ctx.fillStyle = ratio > 0.5 ? '#c9a227' : ratio > 0.25 ? '#e8c33c' : '#e84a3c';
-        ctx.fillRect(bx, by, bw * ratio, bh);
-      }
+  // Ground highlights are gathered into `decals` and painted with the terrain;
+  // anything that floats above the field is queued in `over` for afterwards.
+  const decals = new Decals(map);
+  const over = [];
+  const airs = [];
+  const flames = new Set();
+  for (const e of combat.effects || []) placeEffect(ctx, view, map, e, { decals, over, airs, flames });
+
+  const me = currentPlayerUnit();
+  if (cs.reachable && cs.mode === 'idle' && me) {
+    for (const [k] of cs.reachable) {
+      const y = Math.floor(k / combat.w), x = k % combat.w;
+      decals.fill(x, y, 'rgba(60,150,255,0.30)');
+      decals.ring(x, y, 'rgba(170,220,255,0.75)', 1, 0.05);
     }
   }
-
-  // effects
-  for (const e of combat.effects || []) {
-    drawEffect(ctx, e, combat, scale);
-  }
-
-  // reachable overlay
-  if (CS.reachable && CS.mode === 'idle') {
-    const u = currentPlayerUnit();
-    if (u && u.team === 'player') {
-      for (const [k] of CS.reachable) {
-        const y = Math.floor(k / combat.w), x = k % combat.w;
-        ctx.fillStyle = 'rgba(80,180,255,0.22)';
-        ctx.fillRect(x * TILE_SIZE * scale, y * TILE_SIZE * scale, TILE_SIZE * scale, TILE_SIZE * scale);
-        ctx.strokeStyle = 'rgba(120,200,255,0.5)';
-        ctx.strokeRect(x * TILE_SIZE * scale + 1, y * TILE_SIZE * scale + 1, TILE_SIZE * scale - 2, TILE_SIZE * scale - 2);
-      }
-    }
-  }
-
   // While hidden: paint every revealed enemy's line of sight (5e "clearly seen").
-  drawEnemySight(ctx, combat, scale);
-
+  markEnemySight(decals, combat);
   // path preview (hover in idle, or remaining tiles while walking)
-  if (CS.hoverPath && CS.hoverPath.length) {
-    for (const p of CS.hoverPath) {
-      ctx.fillStyle = 'rgba(255,220,80,0.35)';
-      ctx.fillRect(p.x * TILE_SIZE * scale, p.y * TILE_SIZE * scale, TILE_SIZE * scale, TILE_SIZE * scale);
-    }
-  }
+  for (const p of cs.hoverPath || []) decals.fill(p.x, p.y, 'rgba(255,220,80,0.5)');
+  markAim(ctx, view, map, combat, decals, over);
+  if (cs.hover && cs.mode !== 'moving') decals.ring(cs.hover.x, cs.hover.y, 'rgba(255,255,255,0.8)', 1.4, 0.04);
 
-  // aiming overlays
-  drawAimOverlay(ctx, combat, scale);
-
-  // units — painter's algorithm: higher Y draws later (on top), X breaks ties
   const cur = Combat.currentUnit(combat);
-  for (const u of sortedUnitsForRender(combat.units)) {
-    if (u.overboard) continue;
+  const shown = sortedUnitsForRender(combat.units).filter(u => {
+    if (u.overboard) return false;
     const t = combat.grid[u.y] && combat.grid[u.y][u.x];
-    if (!t || (!t.visible && u.team === 'enemy' && !combat.revealed)) continue;
-    const dx = u.x * TILE_SIZE * scale, dy = u.y * TILE_SIZE * scale;
-    // selection ring
+    return t && (t.visible || u.team !== 'enemy' || combat.revealed);
+  });
+  const bodies = [];
+  const now = performance.now();
+  const actors = shown.map(u => {
     if (cur && cur.id === u.id && !u.dead) {
-      ctx.strokeStyle = '#ffe83c';
-      ctx.lineWidth = 2 * scale;
-      ctx.strokeRect(dx + 1, dy + 1, TILE_SIZE * scale - 2, TILE_SIZE * scale - 2);
+      decals.fill(u.x, u.y, 'rgba(255,232,60,0.25)');
+      decals.ring(u.x, u.y, '#ffe83c', 2.4);
+    } else if (!u.dead) {
+      decals.ring(u.x, u.y, u.team === 'player' ? 'rgba(110,220,255,0.75)' : 'rgba(255,90,70,0.75)', 1.6, 0.14);
     }
-    const sp = drawUnitSprite(u, { selected: CS.mode !== 'enemy' && cur && cur.id === u.id });
-    // bottom-anchored at the unit's display size; feet on the tile's bottom edge
-    const spw = (sp._dispW || sp.width) * scale;
-    const sph = (sp._dispH || sp.height) * scale;
-    const spx = dx + (TILE_SIZE * scale - spw) / 2;
-    const spy = dy + TILE_SIZE * scale - sph;
-    if (sp._isArt) ctx.imageSmoothingEnabled = true; // 2x canvas downscales to screen
-    const hiddenNow = Combat.isHiddenUnit(u);
-    if (hiddenNow) ctx.globalAlpha = 0.55;
-    ctx.drawImage(sp, spx, spy, spw, sph);
-    if (hiddenNow) ctx.globalAlpha = 1;
-    if (sp._isArt) ctx.imageSmoothingEnabled = false;
-    // dead
-    if (u.dead) {
-      ctx.fillStyle = 'rgba(120,0,0,0.5)';
-      ctx.fillRect(dx, dy, TILE_SIZE * scale, TILE_SIZE * scale);
-      ctx.font = `${Math.round(12 * scale)}px Georgia`;
-      ctx.fillStyle = '#ff5540';
-      ctx.fillText('💀', dx + 4 * scale, dy + 12 * scale);
-      continue;
-    }
-    // hit flash
-    if (cs.flash[u.id] && performance.now() - cs.flash[u.id] < 350) {
-      ctx.fillStyle = 'rgba(255,40,40,0.35)';
-      ctx.fillRect(dx, dy, TILE_SIZE * scale, TILE_SIZE * scale);
-    }
-    // hp bar
-    const w = TILE_SIZE * scale * 0.8;
-    ctx.fillStyle = 'rgba(0,0,0,0.7)';
-    ctx.fillRect(dx + TILE_SIZE * scale * 0.1, dy + TILE_SIZE * scale - 6 * scale, w, 3 * scale);
-    ctx.fillStyle = u.hp / u.maxHp > 0.5 ? '#4ac24a' : u.hp / u.maxHp > 0.25 ? '#e8c33c' : '#e84a3c';
-    ctx.fillRect(dx + TILE_SIZE * scale * 0.1, dy + TILE_SIZE * scale - 6 * scale, w * clamp(u.hp / u.maxHp, 0, 1), 3 * scale);
-    if (u.tempHp > 0) {
-      ctx.fillStyle = '#5ab8e8';
-      ctx.fillRect(dx + TILE_SIZE * scale * 0.1, dy + TILE_SIZE * scale - 6 * scale, w * clamp(u.tempHp / u.maxHp, 0, 1), 3 * scale);
-    }
-    // status chips
-    const chips = u.statuses.slice(0, 3);
-    let cx = dx + 2 * scale;
-    for (const s of chips) {
-      ctx.font = `${Math.round(8 * scale)}px sans-serif`;
-      ctx.fillStyle = 'rgba(20,20,30,0.85)';
-      const tw = ctx.measureText(s.name).width + 4 * scale;
-      ctx.fillRect(cx, dy, tw, 8 * scale);
-      ctx.fillStyle = '#e8d8a0';
-      ctx.fillText(s.name, cx + 2 * scale, dy + 6 * scale);
-      cx += tw + 2 * scale;
-    }
-    // elevation marker
-    const elev = Combat.elevationAt(combat, u.x, u.y);
-    if (elev > 0) {
-      ctx.font = `${Math.round(7 * scale)}px sans-serif`;
-      ctx.fillStyle = '#ffe83c';
-      ctx.fillText('▲'.repeat(elev), dx + TILE_SIZE * scale - 12 * scale, dy + 8 * scale);
-    }
-  }
+    if (u.dead) decals.fill(u.x, u.y, 'rgba(120,0,0,0.5)');
+    if (cs.flash[u.id] && now - cs.flash[u.id] < 350) decals.fill(u.x, u.y, 'rgba(255,40,40,0.6)');
+    return { x: u.x, y: u.y, draw: (c) => {
+      const sp = drawUnitSprite(u);
+      if (!u.dead) drawFootShadow(ctx, view, c, Math.min(17, (sp._dispW || sp.width) * 0.55));
+      const box = drawStanding(ctx, view, sp, c, u.dead ? 0.5 : Combat.isHiddenUnit(u) ? 0.55 : 1);
+      bodies.push({ ...box, u, tx: u.x, ty: u.y, c, sp });
+    } };
+  });
+
+  drawScene(ctx, view, { map, decals, actors, airs, flames });
+  cs.bodies = bodies.filter(b => !b.u.dead);
+
+  // names, health and conditions stay readable whatever stands in front
+  for (const b of bodies) drawUnitLabels(ctx, view, map, b);
+  drawObjectBars(ctx, view, map, combat);
+  for (const fn of over) fn();
 
   // floating combat numbers (damage/heals)
-  drawPopups(ctx, combat, scale);
+  drawPopups(ctx, combat, view, map);
 
   // spell visual effects (beams, projectiles, rings…)
-  drawSpellFx(ctx, combat, scale);
+  drawSpellFx(ctx, combat, view, map);
 
   // hover info
-  drawHoverInfo(ctx, combat, scale);
+  drawHoverInfo(ctx, combat, view, map);
 
   // keep the radial menu glued to the active unit
   positionRadial();
@@ -3018,147 +2976,148 @@ function render() {
   schedulePopupLoop();
 }
 
-function drawEffect(ctx, e, combat, scale) {
-  const px0 = e.x * TILE_SIZE * scale, py0 = e.y * TILE_SIZE * scale;
-  if (e.type === 'wall_of_fire' || e.type === 'stone_wall') {
-    ctx.fillStyle = e.type === 'wall_of_fire' ? 'rgba(255,90,20,0.85)' : 'rgba(120,110,100,0.95)';
-    ctx.fillRect(px0, py0, TILE_SIZE * scale, TILE_SIZE * scale);
-    if (e.type === 'wall_of_fire') {
-      ctx.fillStyle = 'rgba(255,200,60,0.9)';
-      ctx.fillRect(px0 + 4 * scale, py0 + 2 * scale, TILE_SIZE * scale - 8 * scale, 4 * scale);
+function drawBar(ctx, x, y, w, h, ratio, color) {
+  ctx.fillStyle = 'rgba(0,0,0,0.75)';
+  ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, w * clamp(ratio, 0, 1), h);
+}
+
+function drawUnitLabels(ctx, view, map, b) {
+  const { u, c, sp } = b;
+  const s = view.s;
+  if (u.dead) {
+    ctx.font = `${Math.round(13 * s)}px Georgia`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ff5540';
+    ctx.fillText('💀', c.x, c.y);
+    ctx.textAlign = 'left';
+    return;
+  }
+  // someone behind a wall or tree shows through as a faint copy
+  if (isCovered(map, u.x, u.y)) drawStanding(ctx, view, sp, c, 0.4);
+  const w = 26 * s, h = Math.max(2.5, 3 * s);
+  const x = c.x - w / 2, y = b.y - 6 * s;
+  const hp = u.hp / u.maxHp;
+  drawBar(ctx, x, y, w, h, hp, hp > 0.5 ? '#4ac24a' : hp > 0.25 ? '#e8c33c' : '#e84a3c');
+  if (u.tempHp > 0) {
+    ctx.fillStyle = '#5ab8e8';
+    ctx.fillRect(x, y, w * clamp(u.tempHp / u.maxHp, 0, 1), h);
+  }
+  // condition chips, stacked above the bar
+  const size = Math.max(8, Math.round(7 * s));
+  ctx.font = `${size}px sans-serif`;
+  u.statuses.slice(0, 3).forEach((st, i) => {
+    const tw = ctx.measureText(st.name).width + 6;
+    const cy = y - (i + 1) * (size + 3) - 1;
+    ctx.fillStyle = 'rgba(20,20,30,0.85)';
+    ctx.fillRect(c.x - tw / 2, cy, tw, size + 2);
+    ctx.fillStyle = '#e8d8a0';
+    ctx.fillText(st.name, c.x - tw / 2 + 3, cy + size - 0.5);
+  });
+}
+
+// Scenery shows its health once damaged, or while you are choosing a target.
+function drawObjectBars(ctx, view, map, combat) {
+  const s = view.s;
+  for (let y = 0; y < combat.h; y++) {
+    for (let x = 0; x < combat.w; x++) {
+      const t = combat.grid[y][x];
+      if (!t.maxHp || t.hp == null || map.sight(x, y) === 'hidden') continue;
+      const hovered = CS.hover && CS.hover.x === x && CS.hover.y === y;
+      if (t.hp >= t.maxHp && CS.mode !== 'attack' && !hovered) continue;
+      const ob = t.obstacle ? OBSTACLES[t.obstacle] : null;
+      const w = 28 * s * ((ob && ob.barScale) || 0.55);
+      const c = tileCenter(view, map, x, y);
+      const ratio = t.hp / t.maxHp;
+      drawBar(ctx, c.x - w / 2, c.y + 7 * s, w, 2 * s, ratio, ratio > 0.5 ? '#c9a227' : ratio > 0.25 ? '#e8c33c' : '#e84a3c');
     }
-    return;
-  }
-  if (e.type === 'fog' || e.type === 'darkness') {
-    ctx.fillStyle = e.type === 'darkness' ? 'rgba(5,5,12,0.75)' : 'rgba(200,210,220,0.55)';
-    const r = (e.r * 2 + 1) * TILE_SIZE * scale;
-    ctx.beginPath();
-    ctx.arc(px0 + TILE_SIZE * scale / 2, py0 + TILE_SIZE * scale / 2, r / 2, 0, Math.PI * 2);
-    ctx.fill();
-    return;
-  }
-  if (e.type === 'web') {
-    ctx.fillStyle = 'rgba(220,220,230,0.3)';
-    const r = (e.r * 2 + 1) * TILE_SIZE * scale;
-    ctx.beginPath();
-    ctx.arc(px0 + TILE_SIZE * scale / 2, py0 + TILE_SIZE * scale / 2, r / 2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(240,240,250,0.5)';
-    ctx.stroke();
-    return;
-  }
-  if (e.type === 'spike_growth' || e.type === 'ice') {
-    ctx.fillStyle = e.type === 'spike_growth' ? 'rgba(90,110,70,0.45)' : 'rgba(150,200,240,0.4)';
-    const r = (e.r * 2 + 1) * TILE_SIZE * scale;
-    ctx.beginPath();
-    ctx.arc(px0 + TILE_SIZE * scale / 2, py0 + TILE_SIZE * scale / 2, r / 2, 0, Math.PI * 2);
-    ctx.fill();
-    return;
-  }
-  if (e.type === 'grease') {
-    ctx.fillStyle = 'rgba(170,160,90,0.4)';
-    const r = (e.r * 2 + 1) * TILE_SIZE * scale;
-    ctx.beginPath();
-    ctx.arc(px0 + TILE_SIZE * scale / 2, py0 + TILE_SIZE * scale / 2, r / 2, 0, Math.PI * 2);
-    ctx.fill();
-    return;
-  }
-  if (e.type === 'cloudkill') {
-    ctx.fillStyle = 'rgba(90,140,60,0.55)';
-    const r = (e.r * 2 + 1) * TILE_SIZE * scale;
-    ctx.beginPath();
-    ctx.arc(px0 + TILE_SIZE * scale / 2, py0 + TILE_SIZE * scale / 2, r / 2, 0, Math.PI * 2);
-    ctx.fill();
-    return;
-  }
-  if (e.type === 'spirit_guardians') {
-    ctx.strokeStyle = 'rgba(255,230,150,0.5)';
-    const r = (e.r * 2 + 1) * TILE_SIZE * scale;
-    ctx.beginPath();
-    ctx.arc(px0 + TILE_SIZE * scale / 2, py0 + TILE_SIZE * scale / 2, r / 2, 0, Math.PI * 2);
-    ctx.stroke();
-    return;
-  }
-  if (e.type === 'moonbeam') {
-    ctx.fillStyle = 'rgba(230,240,255,0.4)';
-    const r = (e.r * 2 + 1) * TILE_SIZE * scale;
-    ctx.beginPath();
-    ctx.arc(px0 + TILE_SIZE * scale / 2, py0 + TILE_SIZE * scale / 2, r / 2, 0, Math.PI * 2);
-    ctx.fill();
-    return;
-  }
-  if (e.type === 'cloud_of_daggers') {
-    ctx.fillStyle = 'rgba(200,200,210,0.5)';
-    const r = (e.r * 2 + 1) * TILE_SIZE * scale;
-    ctx.beginPath();
-    ctx.arc(px0 + TILE_SIZE * scale / 2, py0 + TILE_SIZE * scale / 2, r / 2, 0, Math.PI * 2);
-    ctx.fill();
-    return;
-  }
-  if (e.type === 'flaming_sphere') {
-    ctx.fillStyle = 'rgba(255,120,30,0.8)';
-    ctx.beginPath();
-    ctx.arc(px0 + TILE_SIZE * scale / 2, py0 + TILE_SIZE * scale / 2, 6 * scale, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  if (e.type === 'smoke') {
-    ctx.fillStyle = 'rgba(120,120,130,0.5)';
-    const r = (e.r * 2 + 1) * TILE_SIZE * scale;
-    ctx.beginPath();
-    ctx.arc(px0 + TILE_SIZE * scale / 2, py0 + TILE_SIZE * scale / 2, r / 2, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  if (e.type === 'entangle' || e.type === 'aura_of_vitality' || e.type === 'call_lightning' || e.type === 'sunbeam') {
-    ctx.strokeStyle = e.type === 'aura_of_vitality' ? 'rgba(120,255,160,0.5)' : 'rgba(120,200,120,0.5)';
-    const r = (e.r * 2 + 1) * TILE_SIZE * scale;
-    ctx.beginPath();
-    ctx.arc(px0 + TILE_SIZE * scale / 2, py0 + TILE_SIZE * scale / 2, r / 2, 0, Math.PI * 2);
-    ctx.stroke();
   }
 }
 
-function drawEnemySight(ctx, combat, scale) {
+// Ground colour, rim colour and mist colour of each lasting area effect.
+const AREA_LOOK = {
+  fog: { fill: 'rgba(200,210,220,0.45)', mist: 'rgba(225,232,240,0.34)' },
+  darkness: { fill: 'rgba(5,5,12,0.7)', mist: 'rgba(6,4,16,0.5)' },
+  smoke: { fill: 'rgba(120,120,130,0.4)', mist: 'rgba(130,130,140,0.34)' },
+  cloudkill: { fill: 'rgba(90,140,60,0.45)', mist: 'rgba(120,180,70,0.32)' },
+  web: { fill: 'rgba(220,220,230,0.35)', edge: 'rgba(240,240,250,0.6)' },
+  spike_growth: { fill: 'rgba(90,110,50,0.5)', edge: 'rgba(60,80,30,0.8)' },
+  ice: { fill: 'rgba(150,205,245,0.5)', edge: 'rgba(210,240,255,0.7)' },
+  grease: { fill: 'rgba(150,135,50,0.5)', edge: 'rgba(90,80,20,0.7)' },
+  spirit_guardians: { fill: 'rgba(255,230,150,0.12)', edge: 'rgba(255,230,150,0.8)' },
+  moonbeam: { fill: 'rgba(230,240,255,0.35)', edge: 'rgba(230,240,255,0.8)', beam: true },
+  cloud_of_daggers: { fill: 'rgba(200,200,210,0.45)', edge: 'rgba(235,235,245,0.8)' },
+  entangle: { fill: 'rgba(70,150,60,0.3)', edge: 'rgba(120,200,120,0.7)' },
+  call_lightning: { edge: 'rgba(150,190,255,0.7)' },
+  sunbeam: { edge: 'rgba(255,240,150,0.7)' },
+  aura_of_vitality: { edge: 'rgba(120,255,160,0.7)' },
+};
+
+function placeEffect(ctx, view, map, e, { decals, over, airs, flames }) {
+  if (e.type === 'wall_of_fire') {
+    decals.fill(e.x, e.y, 'rgba(255,110,20,0.55)');
+    flames.add(e.y * map.w + e.x);
+    return;
+  }
+  if (e.type === 'flaming_sphere') {
+    airs.push({ x: e.x, y: e.y, draw: (c) => {
+      const r = 9 * view.s, y = c.y - r * 0.7;
+      const g = ctx.createRadialGradient(c.x - r * 0.3, y - r * 0.3, 0, c.x, y, r);
+      if (g && g.addColorStop) { g.addColorStop(0, '#fff0a0'); g.addColorStop(0.5, '#ff9a2a'); g.addColorStop(1, '#c8380c'); }
+      drawFootShadow(ctx, view, c, 9);
+      ctx.fillStyle = g || '#ff9a2a';
+      ctx.beginPath(); ctx.arc(c.x, y, r, 0, Math.PI * 2); ctx.fill();
+    } });
+    return;
+  }
+  const look = AREA_LOOK[e.type];
+  if (!look) return;
+  const r = e.r || 0;
+  decals.area(e.x, e.y, r, look.fill, look.edge, 1.8);
+  if (look.mist) {
+    for (let y = e.y - r; y <= e.y + r; y++) {
+      for (let x = e.x - r; x <= e.x + r; x++) {
+        airs.push({ x, y, draw: (c) => {
+          ctx.fillStyle = look.mist;
+          ellipse(ctx, c.x, c.y - 12 * view.s, 25 * view.s, 19 * view.s);
+          ctx.fill();
+        } });
+      }
+    }
+  }
+  if (look.beam) {
+    // a shaft of light standing on the area it covers
+    over.push(() => {
+      const z = groundZ(map, e.x, e.y);
+      const l = project(view, e.x - r, e.y + r + 1, z), q = project(view, e.x + r + 1, e.y - r, z);
+      const near = project(view, e.x + r + 1, e.y + r + 1, z);
+      const top = l.y - 95 * view.s;
+      const g = ctx.createLinearGradient(0, top, 0, near.y);
+      if (g && g.addColorStop) { g.addColorStop(0, 'rgba(225,238,255,0)'); g.addColorStop(1, 'rgba(225,238,255,0.42)'); }
+      ctx.fillStyle = g || 'rgba(225,238,255,0.3)';
+      ctx.beginPath();
+      ctx.moveTo(l.x, top); ctx.lineTo(q.x, top); ctx.lineTo(q.x, q.y); ctx.lineTo(near.x, near.y); ctx.lineTo(l.x, l.y);
+      ctx.fill();
+    });
+  }
+}
+
+function markEnemySight(decals, combat) {
   const u = currentPlayerUnit();
   if (!u || !Combat.isHiddenUnit(u)) return;
-  const tilePx = TILE_SIZE * scale;
-  const tiles = Combat.sightOverlayTiles(combat);
   const seen = new Set();
-  for (const t of tiles) {
-    const k = t.y * combat.w + t.x;
-    seen.add(k);
-    const dx = t.x * tilePx, dy = t.y * tilePx;
-    ctx.fillStyle = 'rgba(210, 32, 24, 0.34)';
-    ctx.fillRect(dx, dy, tilePx, tilePx);
-    ctx.strokeStyle = 'rgba(255, 90, 70, 0.55)';
-    ctx.lineWidth = Math.max(1, 1.25 * scale);
-    ctx.strokeRect(dx + 0.5, dy + 0.5, tilePx - 1, tilePx - 1);
-  }
-  if (tiles.length) {
-    ctx.save();
-    ctx.beginPath();
-    for (const t of tiles) ctx.rect(t.x * tilePx, t.y * tilePx, tilePx, tilePx);
-    ctx.clip();
-    ctx.strokeStyle = 'rgba(255, 70, 50, 0.22)';
-    ctx.lineWidth = 1;
-    const step = Math.max(4, 5.5 * scale);
-    const w = combat.w * tilePx, h = combat.h * tilePx;
-    for (let i = -h; i < w + h; i += step) {
-      ctx.beginPath();
-      ctx.moveTo(i, 0);
-      ctx.lineTo(i + h, h);
-      ctx.stroke();
-    }
-    ctx.restore();
+  for (const t of Combat.sightOverlayTiles(combat)) {
+    seen.add(t.y * combat.w + t.x);
+    decals.fill(t.x, t.y, 'rgba(210, 32, 24, 0.4)');
+    decals.ring(t.x, t.y, 'rgba(255, 90, 70, 0.6)', 1.2, 0.05);
   }
   // Ring on the hider: green = unseen, amber = in a cone but still hidden
   // (Naturally Stealthy / Mask of the Wild), red = clearly seen.
   const inSight = seen.has(u.y * combat.w + u.x);
-  const clearly = Combat.isClearlySeen(combat, u);
-  ctx.lineWidth = 2.6 * scale;
-  if (clearly) ctx.strokeStyle = 'rgba(255, 70, 50, 0.95)';
-  else if (inSight) ctx.strokeStyle = 'rgba(255, 196, 60, 0.95)';
-  else ctx.strokeStyle = 'rgba(80, 220, 120, 0.95)';
-  ctx.strokeRect(u.x * tilePx + 2, u.y * tilePx + 2, tilePx - 4, tilePx - 4);
+  const color = Combat.isClearlySeen(combat, u) ? 'rgba(255, 70, 50, 0.95)'
+    : inSight ? 'rgba(255, 196, 60, 0.95)' : 'rgba(80, 220, 120, 0.95)';
+  decals.ring(u.x, u.y, color, 2.6, 0.2);
 }
 
 function tilesOnLine(x0, y0, x1, y1) {
@@ -3176,13 +3135,30 @@ function tilesOnLine(x0, y0, x1, y1) {
   return tiles;
 }
 
+// Middle of a body standing on the tile: what shots leave from and fly at.
+function chestPoint(view, map, x, y) {
+  const c = tileCenter(view, map, x, y);
+  return { x: c.x, y: c.y - 14 * view.s };
+}
+
+function drawReticle(ctx, view, c, color) {
+  const s = view.s;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2 * s;
+  ctx.beginPath(); ctx.arc(c.x, c.y, 7 * s, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(c.x - 10 * s, c.y); ctx.lineTo(c.x + 10 * s, c.y);
+  ctx.moveTo(c.x, c.y - 10 * s); ctx.lineTo(c.x, c.y + 10 * s);
+  ctx.stroke();
+}
+
 // Magic Missile aim preview: the darts are guided (5e) — show the actual
 // path they will fly, curving around creatures/objects between the caster
 // and the chosen target, so nothing in the way is a worry.
-function drawMissileGuide(ctx, combat, u, aim, scale) {
+function drawMissileGuide(ctx, combat, u, aim, view, map) {
+  const scale = view.s;
   const path = Combat.missilePath(combat, { x: u.x, y: u.y }, { x: aim.x, y: aim.y });
-  const tc = (p) => ({ x: (p.x + 0.5) * TILE_SIZE * scale, y: (p.y + 0.5) * TILE_SIZE * scale });
-  const pts = path.map(tc);
+  const pts = path.map(p => chestPoint(view, map, p.x, p.y));
   ctx.save();
   ctx.strokeStyle = 'rgba(90,224,232,0.8)';
   ctx.lineWidth = 1.5 * scale;
@@ -3193,25 +3169,17 @@ function drawMissileGuide(ctx, combat, u, aim, scale) {
   ctx.stroke();
   ctx.setLineDash([]);
   // reticle on the chosen target (the darts will hit exactly this one)
-  const rx = pts[pts.length - 1].x, ry = pts[pts.length - 1].y;
-  ctx.strokeStyle = 'rgba(140,255,120,0.9)';
-  ctx.lineWidth = 2 * scale;
-  ctx.beginPath(); ctx.arc(rx, ry, 7 * scale, 0, Math.PI * 2); ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(rx - 9 * scale, ry); ctx.lineTo(rx + 9 * scale, ry);
-  ctx.moveTo(rx, ry - 9 * scale); ctx.lineTo(rx, ry + 9 * scale);
-  ctx.stroke();
+  drawReticle(ctx, view, pts[pts.length - 1], 'rgba(140,255,120,0.9)');
   ctx.restore();
 }
 
 // Skill-shot line: shows the flight path of ranged attacks & ray spells.
-function drawRayPreview(ctx, combat, u, aim, scale, range, opts = {}) {
+function markRay(ctx, view, map, combat, u, aim, range, decals, over) {
   const tiles = tilesOnLine(u.x, u.y, aim.x, aim.y);
   const dist = Math.max(Math.abs(aim.x - u.x), Math.abs(aim.y - u.y));
   const inRange = dist <= range;
   let blocked = false;
   for (const t of tiles) {
-    const tx = t.x * TILE_SIZE * scale, ty = t.y * TILE_SIZE * scale;
     const isLast = t.x === aim.x && t.y === aim.y;
     const occ = Combat.unitAtAny(combat, t.x, t.y);
     const gr = combat.grid[t.y] && combat.grid[t.y][t.x];
@@ -3219,39 +3187,20 @@ function drawRayPreview(ctx, combat, u, aim, scale, range, opts = {}) {
     const blocksShot = gr && gr.obstacle && obstacleBlocksProjectile(OBSTACLES[gr.obstacle]);
     const effectWall = combat.effects.some(e => e.type === 'stone_wall' && e.x === t.x && e.y === t.y);
     if (!blocked) {
-      if (wall || blocksShot || effectWall) {
-        blocked = true;
-        ctx.fillStyle = 'rgba(255,60,60,0.30)';
-      } else if (!inRange) {
-        ctx.fillStyle = 'rgba(140,140,150,0.14)';
-      } else {
-        ctx.fillStyle = 'rgba(140,255,120,0.16)';
-      }
-      ctx.fillRect(tx, ty, TILE_SIZE * scale, TILE_SIZE * scale);
+      blocked = !!(wall || blocksShot || effectWall);
+      decals.fill(t.x, t.y, blocked ? 'rgba(255,60,60,0.45)' : inRange ? 'rgba(140,255,120,0.3)' : 'rgba(140,140,150,0.25)');
     }
     if (!isLast && occ && !blocked) {
       // a unit stands in the flight path — mark who'd take the hit by mistake
-      ctx.strokeStyle = occ.team === 'player' ? 'rgba(255,220,80,0.9)' : 'rgba(255,80,60,0.9)';
-      ctx.lineWidth = 2 * scale;
-      ctx.strokeRect(tx + 2, ty + 2, TILE_SIZE * scale - 4, TILE_SIZE * scale - 4);
+      decals.ring(t.x, t.y, occ.team === 'player' ? 'rgba(255,220,80,0.9)' : 'rgba(255,80,60,0.9)');
     }
   }
-  // reticle at the cursor
-  const rx = aim.x * TILE_SIZE * scale, ry = aim.y * TILE_SIZE * scale;
-  ctx.strokeStyle = inRange && !blocked ? 'rgba(140,255,120,0.9)' : 'rgba(255,60,60,0.9)';
-  ctx.lineWidth = 2 * scale;
-  ctx.beginPath();
-  ctx.arc(rx + TILE_SIZE * scale / 2, ry + TILE_SIZE * scale / 2, 7 * scale, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(rx + TILE_SIZE * scale / 2 - 9 * scale, ry + TILE_SIZE * scale / 2);
-  ctx.lineTo(rx + TILE_SIZE * scale / 2 + 9 * scale, ry + TILE_SIZE * scale / 2);
-  ctx.moveTo(rx + TILE_SIZE * scale / 2, ry + TILE_SIZE * scale / 2 - 9 * scale);
-  ctx.lineTo(rx + TILE_SIZE * scale / 2, ry + TILE_SIZE * scale / 2 + 9 * scale);
-  ctx.stroke();
+  const good = inRange && !blocked;
+  over.push(() => drawReticle(ctx, view, chestPoint(view, map, aim.x, aim.y), good ? 'rgba(140,255,120,0.9)' : 'rgba(255,60,60,0.9)'));
 }
 
-function drawAimOverlay(ctx, combat, scale) {
+// Mark what the pending attack, spell or ability would reach and hit.
+function markAim(ctx, view, map, combat, decals, over) {
   if (!CS.pending) return;
   const u = currentPlayerUnit();
   if (!u) return;
@@ -3263,7 +3212,7 @@ function drawAimOverlay(ctx, combat, scale) {
     const w = u.char.weapon ? u.char.weapon.base : 'fists';
     const range = attackRange(u, w);
     if (range > 1) {
-      drawRayPreview(ctx, combat, u, hov, scale, range);
+      markRay(ctx, view, map, combat, u, hov, range, decals, over);
     }
   }
 
@@ -3272,14 +3221,12 @@ function drawAimOverlay(ctx, combat, scale) {
       if (e.team !== 'enemy' || e.dead) continue;
       const d = Math.max(Math.abs(e.x - u.x), Math.abs(e.y - u.y));
       if (d <= 9) {
-        ctx.strokeStyle = 'rgba(200,120,255,0.8)';
-        ctx.lineWidth = 2 * scale;
-        ctx.strokeRect(e.x * TILE_SIZE * scale + 2, e.y * TILE_SIZE * scale + 2, TILE_SIZE * scale - 4, TILE_SIZE * scale - 4);
+        decals.ring(e.x, e.y, 'rgba(200,120,255,0.9)');
       }
     }
   }
-  // Recast Moonbeam: same AoE circle the first cast uses, plus a tile fill
-  // so you can see who the relocated beam will cover.
+  // Recast Moonbeam: outline and fill every tile the beam
+  // would cover once moved here.
   if (CS.mode === 'recast_moonbeam') {
     const beam = combat.effects.find(e => e.type === 'moonbeam' && e.source === u.id);
     const origin = beam || { x: u.x, y: u.y };
@@ -3287,21 +3234,7 @@ function drawAimOverlay(ctx, combat, scale) {
     const aoeR = (beam && beam.r !== undefined) ? beam.r : ((SPELL_MAP.moonbeam && SPELL_MAP.moonbeam.aoeRadius) || 1);
     const dist = Math.max(Math.abs(hov.x - origin.x), Math.abs(hov.y - origin.y));
     const inRange = dist <= moveLimit;
-    ctx.fillStyle = inRange ? 'rgba(140,120,255,0.22)' : 'rgba(255,60,60,0.18)';
-    for (let dy = -aoeR; dy <= aoeR; dy++) {
-      for (let dx = -aoeR; dx <= aoeR; dx++) {
-        if (Math.max(Math.abs(dx), Math.abs(dy)) > aoeR) continue;
-        const tx = hov.x + dx, ty = hov.y + dy;
-        if (!Combat.inBounds(combat, tx, ty)) continue;
-        ctx.fillRect(tx * TILE_SIZE * scale, ty * TILE_SIZE * scale, TILE_SIZE * scale, TILE_SIZE * scale);
-      }
-    }
-    ctx.strokeStyle = inRange ? 'rgba(140,120,255,0.8)' : 'rgba(255,60,60,0.8)';
-    ctx.lineWidth = 2 * scale;
-    const r = (aoeR * 2 + 1) * TILE_SIZE * scale;
-    ctx.beginPath();
-    ctx.arc((hov.x + 0.5) * TILE_SIZE * scale, (hov.y + 0.5) * TILE_SIZE * scale, r / 2, 0, Math.PI * 2);
-    ctx.stroke();
+    decals.area(hov.x, hov.y, aoeR, inRange ? 'rgba(140,120,255,0.32)' : 'rgba(255,60,60,0.28)', inRange ? 'rgba(170,150,255,0.95)' : 'rgba(255,60,60,0.9)');
   }
   if (CS.mode === 'attack' || CS.mode === 'ability_target') {
     for (const e of combat.units) {
@@ -3310,9 +3243,8 @@ function drawAimOverlay(ctx, combat, scale) {
       const w = u.char.weapon ? u.char.weapon.base : 'fists';
       const range = attackRange(u, w);
       if (dist <= range) {
-        ctx.strokeStyle = 'rgba(255,80,60,0.8)';
-        ctx.lineWidth = 2 * scale;
-        ctx.strokeRect(e.x * TILE_SIZE * scale + 2, e.y * TILE_SIZE * scale + 2, TILE_SIZE * scale - 4, TILE_SIZE * scale - 4);
+        decals.fill(e.x, e.y, 'rgba(255,60,40,0.3)');
+        decals.ring(e.x, e.y, 'rgba(255,80,60,0.95)', 2.2);
       }
     }
     if (CS.mode === 'attack') {
@@ -3324,25 +3256,21 @@ function drawAimOverlay(ctx, combat, scale) {
           if (!t || !t.maxHp) continue;
           const dist = Math.max(Math.abs(x - u.x), Math.abs(y - u.y));
           if (dist > range || dist === 0) continue;
-          ctx.strokeStyle = 'rgba(201,162,39,0.75)';
-          ctx.lineWidth = 1.5 * scale;
-          ctx.strokeRect(x * TILE_SIZE * scale + 3, y * TILE_SIZE * scale + 3, TILE_SIZE * scale - 6, TILE_SIZE * scale - 6);
+          decals.ring(x, y, 'rgba(225,180,50,0.85)', 1.6);
         }
       }
     }
   } else if (CS.mode === 'ally') {
     for (const p of combat.units) {
       if (p.team !== 'player' || p.dead) continue;
-      ctx.strokeStyle = 'rgba(80,255,140,0.8)';
-      ctx.lineWidth = 2 * scale;
-      ctx.strokeRect(p.x * TILE_SIZE * scale + 2, p.y * TILE_SIZE * scale + 2, TILE_SIZE * scale - 4, TILE_SIZE * scale - 4);
+      decals.ring(p.x, p.y, 'rgba(80,255,140,0.9)', 2.2);
     }
   } else if (CS.mode === 'spell') {
     const sp = SPELL_MAP[CS.pending.spellId];
     const dist = Math.max(Math.abs(hov.x - u.x), Math.abs(hov.y - u.y));
     const inRange = sp.mode === 'self' || dist <= sp.range;
-    ctx.strokeStyle = inRange ? 'rgba(140,120,255,0.8)' : 'rgba(255,60,60,0.8)';
-    ctx.lineWidth = 2 * scale;
+    const edge = inRange ? 'rgba(170,150,255,0.95)' : 'rgba(255,60,60,0.9)';
+    const fill = inRange ? 'rgba(140,120,255,0.32)' : 'rgba(255,60,60,0.28)';
     // teleport spells: highlight every legal destination tile in range
     if (sp.fx === 'misty_step' || sp.fx === 'dimension_door' || sp.fx === 'thunder_step') {
       const R = sp.range;
@@ -3353,8 +3281,7 @@ function drawAimOverlay(ctx, combat, scale) {
           if (!Combat.inBounds(combat, tx2, ty2)) continue;
           if (!Combat.isPassable(combat, tx2, ty2)) continue;
           if (Combat.unitAtAny(combat, tx2, ty2)) continue;
-          ctx.fillStyle = 'rgba(138,208,255,0.20)';
-          ctx.fillRect(tx2 * TILE_SIZE * scale, ty2 * TILE_SIZE * scale, TILE_SIZE * scale, TILE_SIZE * scale);
+          decals.fill(tx2, ty2, 'rgba(138,208,255,0.32)');
         }
       }
     }
@@ -3363,65 +3290,59 @@ function drawAimOverlay(ctx, combat, scale) {
     // instead shows its guided dart path, which curves around whatever stands
     // in the way (the darts can't be intercepted, per 5e).
     if (sp.mode === 'ranged' || sp.mode === 'aoe') {
-      if (sp.id === 'magic_missile') drawMissileGuide(ctx, combat, u, hov, scale);
-      else drawRayPreview(ctx, combat, u, hov, scale, spellRangeFor(u.char, sp), { spell: sp });
+      if (sp.id === 'magic_missile') over.push(() => drawMissileGuide(ctx, combat, u, hov, view, map));
+      else markRay(ctx, view, map, combat, u, hov, spellRangeFor(u.char, sp), decals, over);
     }
     if (sp.mode === 'aoe') {
-      const r = (sp.aoeRadius * 2 + 1) * TILE_SIZE * scale;
-      ctx.beginPath();
-      ctx.arc((hov.x + 0.5) * TILE_SIZE * scale, (hov.y + 0.5) * TILE_SIZE * scale, r / 2, 0, Math.PI * 2);
-      ctx.stroke();
+      decals.area(hov.x, hov.y, sp.aoeRadius || 0, fill, edge);
     } else if (sp.mode === 'cone') {
-      drawConePreview(ctx, u, hov, sp.coneSize, scale, inRange);
+      markCone(decals, u, hov, sp.coneSize, inRange);
     } else if (sp.mode === 'line') {
-      drawLinePreview(ctx, u, hov, sp.lineLen, scale, inRange);
+      markLine(decals, u, hov, sp.lineLen, inRange);
     } else {
-      ctx.strokeRect(hov.x * TILE_SIZE * scale + 2, hov.y * TILE_SIZE * scale + 2, TILE_SIZE * scale - 4, TILE_SIZE * scale - 4);
+      decals.ring(hov.x, hov.y, edge);
     }
   } else if (CS.mode === 'ability_cone') {
-    drawConePreview(ctx, u, hov, 3, scale, true);
+    markCone(decals, u, hov, 3, true);
   }
 }
 
-function drawConePreview(ctx, u, aim, size, scale, ok) {
+function markCone(decals, u, aim, size, ok) {
   const dx = Math.sign(aim.x - u.x) || (u.team === 'player' ? 1 : -1);
   const dy = Math.sign(aim.y - u.y);
-  ctx.fillStyle = ok ? 'rgba(140,120,255,0.25)' : 'rgba(255,60,60,0.25)';
-  ctx.strokeStyle = ok ? 'rgba(140,120,255,0.7)' : 'rgba(255,60,60,0.7)';
+  const color = ok ? 'rgba(140,120,255,0.38)' : 'rgba(255,60,60,0.35)';
   for (let i = 1; i <= size; i++) {
     const x = u.x + dx * i, y = u.y + dy * i;
-    ctx.fillRect(x * TILE_SIZE * scale, y * TILE_SIZE * scale, TILE_SIZE * scale, TILE_SIZE * scale);
+    decals.fill(x, y, color);
     const width = Math.min(i, Math.floor(size / 2));
     for (let w = 1; w <= width; w++) {
-      if (dx !== 0) {
-        ctx.fillRect(x * TILE_SIZE * scale, (y + w) * TILE_SIZE * scale, TILE_SIZE * scale, TILE_SIZE * scale);
-        ctx.fillRect(x * TILE_SIZE * scale, (y - w) * TILE_SIZE * scale, TILE_SIZE * scale, TILE_SIZE * scale);
-      } else {
-        ctx.fillRect((x + w) * TILE_SIZE * scale, y * TILE_SIZE * scale, TILE_SIZE * scale, TILE_SIZE * scale);
-        ctx.fillRect((x - w) * TILE_SIZE * scale, y * TILE_SIZE * scale, TILE_SIZE * scale, TILE_SIZE * scale);
-      }
+      const [ox, oy] = dx !== 0 ? [0, w] : [w, 0];
+      decals.fill(x + ox, y + oy, color);
+      decals.fill(x - ox, y - oy, color);
     }
   }
 }
 
-function drawLinePreview(ctx, u, aim, len, scale, ok) {
+function markLine(decals, u, aim, len, ok) {
   const dx = Math.sign(aim.x - u.x) || 1;
   const dy = Math.sign(aim.y - u.y);
-  ctx.fillStyle = ok ? 'rgba(140,120,255,0.25)' : 'rgba(255,60,60,0.25)';
   for (let i = 1; i <= len; i++) {
     const x = u.x + dx * i, y = u.y + dy * i;
     if (!Combat.inBounds(G.combat, x, y)) break;
-    ctx.fillRect(x * TILE_SIZE * scale, y * TILE_SIZE * scale, TILE_SIZE * scale, TILE_SIZE * scale);
+    decals.fill(x, y, ok ? 'rgba(140,120,255,0.38)' : 'rgba(255,60,60,0.35)');
   }
 }
 
-function drawHoverInfo(ctx, combat, scale) {
+function drawHoverInfo(ctx, combat, view, map) {
   if (!CS.hover) return;
   const { x, y } = CS.hover;
   if (!Combat.inBounds(combat, x, y)) return;
   const t = combat.grid[y][x];
-  if (!t) return;
-  const u = Combat.unitAt(combat, x, y);
+  if (!t || map.sight(x, y) === 'hidden') return;
+  const body = (CS.bodies || []).find(b => b.tx === x && b.ty === y);
+  const at = tileCenter(view, map, x, y);
+  const topY = body ? body.y - 8 * view.s : at.y - 34 * view.s;
+  const u = body && body.u;
   if (u) {
     const lines = [];
     const char = u.char;
@@ -3432,7 +3353,7 @@ function drawHoverInfo(ctx, combat, scale) {
       lines.push(`Lv${char.level} ${char.cls.name} · AC ${Combat.unitAc(u, combat)} · HP ${u.hp}/${u.maxHp}`);
     }
     if (u.statuses.length) lines.push(u.statuses.map(s => s.name).join(', '));
-    drawTooltip(ctx, lines, x, y, combat, scale);
+    drawTooltip(ctx, lines, at.x, topY, view);
     return;
   }
   const parts = [];
@@ -3440,25 +3361,27 @@ function drawHoverInfo(ctx, combat, scale) {
   if (t.maxHp) parts.push(`HP ${t.hp}/${t.maxHp}`);
   if (t.elevation > 0) parts.push(`High ground +${t.elevation}`);
   if (t.hazard) parts.push(titleCase(t.hazard));
-  if (parts.length) drawTooltip(ctx, parts, x, y, combat, scale);
+  if (parts.length) drawTooltip(ctx, parts, at.x, topY, view);
 }
 
-function drawTooltip(ctx, lines, x, y, combat, scale) {
-  ctx.font = `${Math.round(9 * scale)}px sans-serif`;
+// Lines of text in a box centred at x with its bottom at y, kept on the canvas.
+function drawTooltip(ctx, lines, x, y, view) {
+  const size = clamp(Math.round(9 * view.s), 11, 15);
+  const pad = 6;
+  ctx.font = `${size}px sans-serif`;
   let w = 0;
   for (const l of lines) w = Math.max(w, ctx.measureText(l).width);
-  w += 8 * scale;
-  const h = lines.length * 10 * scale + 4 * scale;
-  let tx = x * TILE_SIZE * scale + TILE_SIZE * scale / 2;
-  let ty = y * TILE_SIZE * scale - h - 4 * scale;
-  if (tx + w > combat.w * TILE_SIZE * scale) tx -= w;
-  if (ty < 0) ty = (y + 1) * TILE_SIZE * scale + 2;
+  w += pad * 2;
+  const h = lines.length * (size + 3) + pad * 2 - 3;
+  const tx = clamp(x - w / 2, 2, Math.max(2, view.cw - w - 2));
+  const ty = Math.max(2, y - h);
   ctx.fillStyle = 'rgba(10,10,18,0.92)';
   ctx.fillRect(tx, ty, w, h);
   ctx.strokeStyle = '#c9a227';
+  ctx.lineWidth = 1;
   ctx.strokeRect(tx, ty, w, h);
   ctx.fillStyle = '#e8e0c8';
-  lines.forEach((l, i) => ctx.fillText(l, tx + 4 * scale, ty + (i + 1) * 10 * scale - 1));
+  lines.forEach((l, i) => ctx.fillText(l, tx + pad, ty + pad + i * (size + 3) + size - 1));
 }
 
 function attackRange(u, weaponId) {
@@ -4008,9 +3931,9 @@ export function popupAge(p, now) {
   return (now - start) / p.dur;
 }
 
-function drawPopups(ctx, combat, scale) {
+function drawPopups(ctx, combat, view, map) {
   const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
-  const tilePx = TILE_SIZE * scale;
+  const scale = view.s;
   for (const p of combat.popups || []) {
     const age = popupAge(p, now);
     if (age >= 1 || age < 0) continue;
@@ -4029,8 +3952,9 @@ function drawPopups(ctx, combat, scale) {
       color = st.color;
       if (p.crit) { size = 19; text = `💥 ${text}`; }
     }
-    const px = (p.x + 0.5) * tilePx + (p.jx || 0);
-    const py = (p.y + 0.5) * tilePx - 8 - age * 36;
+    const at = tileCenter(view, map, p.x, p.y);
+    const px = at.x + (p.jx || 0);
+    const py = at.y - 34 * scale - age * 36;
     ctx.globalAlpha = Math.max(0, 1 - age * age);
     ctx.font = `bold ${Math.round(size * Math.max(scale, 0.75))}px sans-serif`;
     ctx.textAlign = 'center';
@@ -4046,10 +3970,18 @@ function drawPopups(ctx, combat, scale) {
 
 // Spell visual effects: beams, projectiles, expanding rings, cone/line flashes,
 // glows and teleport puffs. All are short-lived and driven by the rAF loop.
-function drawSpellFx(ctx, combat, scale) {
+function drawSpellFx(ctx, combat, view, map) {
   const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
-  const tilePx = TILE_SIZE * scale;
-  const tc = (tx, ty) => ({ x: (tx + 0.5) * tilePx, y: (ty + 0.5) * tilePx });
+  const scale = view.s;
+  const tc = (tx, ty) => chestPoint(view, map, tx, ty);
+  // one diamond per tile, lying on the ground at that tile's height
+  const tilePath = (t) => {
+    const z = groundZ(map, t.x, t.y);
+    const p = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([dx, dy]) => project(view, t.x + dx, t.y + dy, z));
+    ctx.beginPath();
+    p.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+    ctx.closePath();
+  };
   const lerp = (a, b, t) => a + (b - a) * t;
   for (const f of combat.fx || []) {
     const age = (now - f.born) / f.dur;
@@ -4166,30 +4098,32 @@ function drawSpellFx(ctx, combat, scale) {
         break;
       }
       case 'ring': {
-        const r = (age * (f.radius * 2 + 1) * tilePx) / 2 + tilePx * 0.4;
+        // spreads over the ground, so it is seen as a flattened circle
+        const c = tileCenter(view, map, f.x, f.y);
+        const r = (age * (f.radius + 0.5) + 0.4) * HW * 1.42 * scale;
         ctx.globalAlpha = alpha * 0.85;
         ctx.strokeStyle = f.color;
         ctx.lineWidth = 4 * scale * (1 - age * 0.6);
-        ctx.beginPath(); ctx.arc(from.x, from.y, r, 0, Math.PI * 2); ctx.stroke();
+        ellipse(ctx, c.x, c.y, r, r * HH / HW); ctx.stroke();
         ctx.globalAlpha = alpha * 0.22;
         ctx.fillStyle = f.color;
-        ctx.beginPath(); ctx.arc(from.x, from.y, r * 0.85, 0, Math.PI * 2); ctx.fill();
+        ellipse(ctx, c.x, c.y, r * 0.85, r * 0.85 * HH / HW); ctx.fill();
         break;
       }
       case 'cone': {
         ctx.globalAlpha = alpha * 0.3;
         ctx.fillStyle = f.color;
-        for (const t of f.tiles || []) ctx.fillRect(t.x * tilePx, t.y * tilePx, tilePx, tilePx);
+        for (const t of f.tiles || []) { tilePath(t); ctx.fill(); }
         break;
       }
       case 'line': {
         ctx.globalAlpha = alpha * 0.35;
         ctx.fillStyle = f.color;
-        for (const t of f.tiles || []) ctx.fillRect(t.x * tilePx, t.y * tilePx, tilePx, tilePx);
+        for (const t of f.tiles || []) { tilePath(t); ctx.fill(); }
         ctx.globalAlpha = alpha * 0.8;
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 2 * scale;
-        for (const t of f.tiles || []) ctx.strokeRect(t.x * tilePx + 2, t.y * tilePx + 2, tilePx - 4, tilePx - 4);
+        for (const t of f.tiles || []) { tilePath(t); ctx.stroke(); }
         break;
       }
       case 'flash': {
@@ -4234,10 +4168,9 @@ export function handleCombatClick(canvas, evt) {
   if (!cs || !combat || combat.over) return;
   if (cs.mode === 'enemy' || cs.mode === 'moving') return;
   const rect = canvas.getBoundingClientRect();
-  const sx = (evt.clientX - rect.left) / cs.scale;
-  const sy = (evt.clientY - rect.top) / cs.scale;
-  const tx = Math.floor(sx / TILE_SIZE), ty = Math.floor(sy / TILE_SIZE);
-  if (!Combat.inBounds(combat, tx, ty)) return;
+  const at = combatTileAt(evt.clientX - rect.left, evt.clientY - rect.top);
+  if (!at) return;
+  const { x: tx, y: ty } = at;
   if (cs.hover && cs.hover.x === tx && cs.hover.y === ty) return; // same tile: nothing to redraw
   cs.hover = { x: tx, y: ty };
   // live path preview while hovering in idle mode
@@ -4467,10 +4400,9 @@ export function combatScreenInputs() {
       return;
     }
     const rect = canvas.getBoundingClientRect();
-    const sx = (e.clientX - rect.left) / CS.scale;
-    const sy = (e.clientY - rect.top) / CS.scale;
-    const tx = Math.floor(sx / TILE_SIZE), ty = Math.floor(sy / TILE_SIZE);
-    if (!Combat.inBounds(G.combat, tx, ty)) return;
+    const at = combatTileAt(e.clientX - rect.left, e.clientY - rect.top);
+    if (!at) return;
+    const { x: tx, y: ty } = at;
     press.active = true;
     press.x = e.clientX; press.y = e.clientY;
     press.tx = tx; press.ty = ty;
@@ -4505,6 +4437,13 @@ export function combatScreenInputs() {
 }
 
 if (typeof window !== 'undefined') {
+  // the scenes are drawn to fit, so refit them when the window changes
+  window.addEventListener('resize', () => {
+    if (!G) return;
+    if (G.walk && !G.combat) renderWalk();
+    else if (G.combat && CS && document.querySelector('#combat-canvas')) render();
+  });
+
   // As soon as any asset finishes loading, re-render the active scene so the
   // new art appears immediately (no need to move or wait for the next frame).
   onAssetsChanged(() => {

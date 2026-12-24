@@ -815,6 +815,8 @@ export function generateCombatMap(loc, floor, rng, opts = {}) {
     const ob = rng.pick(obstacleIds);
     grid[y][x].obstacle = ob;
     stampObstacleHp(grid[y][x]);
+    // a lone ledge or bluff is real high ground, not just a picture of it
+    if (OBSTACLES[ob] && OBSTACLES[ob].elevation) grid[y][x].elevation = OBSTACLES[ob].elevation;
   }
 
   // elevation plateaus
@@ -825,9 +827,11 @@ export function generateCombatMap(loc, floor, rng, opts = {}) {
     const elev = rng.chance(0.5) ? 1 : 2;
     for (let y = py; y < py + ph && y < h - 2; y++) {
       for (let x = px; x < px + pw && x < w - 2; x++) {
+        // whatever already stands here is lifted with the plateau, not left in a pit
+        grid[y][x].elevation = elev;
+        if (String(grid[y][x].obstacle).startsWith('cliff_')) grid[y][x].obstacle = `cliff_${elev}`;
         if (grid[y][x].obstacle) continue;
         const border = x === px || y === py || x === px + pw - 1 || y === py + ph - 1;
-        grid[y][x].elevation = elev;
         // cliff tiles on the rim for visual (walkable)
         if (border && rng.chance(0.8)) grid[y][x].obstacle = `cliff_${elev}`;
       }

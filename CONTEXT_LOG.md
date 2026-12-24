@@ -9,7 +9,7 @@ A new chat can restore full context by reading this file (it lives in the worksp
 
 ## 0. The Project (one paragraph)
 
-**Avernus Descent** is a complete 2D top-down, turn-based tactical roguelike (Baldur's Gate 3-style,
+**Avernus Descent** is a complete turn-based tactical roguelike in an isometric view (Baldur's Gate 3-style,
 D&D 5e rules) built as a self-contained browser game at `/home/user/avernus-descent`. No build
 framework — pure ES modules served statically by a zero-dependency Node server. Procedural
 pixel-art with an optional drop-in art pipeline. It is **feature-complete** across ~11 major
@@ -728,12 +728,29 @@ codes matter. Do NOT run suites through `headless.js` — that file is its own s
 - Arms are now layered over the clothes, each with its own sleeve. `RIG.top/robe/bottom/shoes`,
   `cuffY`, `soleTilt` and `drawForearm` are gone. Cache stamp **v=68**.
 
+## 10.18 Isometric view — v=69 (2026-12-24)
+
+- **Request:** replace the flat top-down view with a Disgaea / FFT style angle so height is readable,
+  using the user's block-room sheet (`src/data/build.png`, only ever read).
+- **Art:** `tools/art/cut_iso.py` (dev-only: Pillow, numpy, opencv) straightens block faces and cuts out
+  scenery into `assets/iso/*.png` and writes `src/render/isoart.js`. Avernus faces are recoloured, since
+  the sheet has no hell room. Which face goes where: `src/data/isothemes.js`.
+- **Renderer:** `src/render/iso.js`. x runs down-right, y down-left, z is elevation. `project()` places
+  things and `pick()` reads clicks; never compute tile positions any other way. Highlights go through
+  `Decals` so nearer ledges cover them. Finished blocks are cached as bitmaps (`stampBlock`).
+- **ui.js:** `render()`, `renderWalk()`, aiming, effects, tooltip, radial menu and input all use it. Area
+  previews now mark the exact square of tiles the rules hit (was a circle). Units behind cover show as a
+  faint copy; pointing at a body targets that unit. Tests click via `ui.combatTilePoint(x, y)`.
+- **Rules touched:** lone `cliff_1`/`cliff_2` tiles now really have elevation 1/2 (they were only drawn as
+  ledges), and scenery on a plateau is raised with it instead of sitting in a hole.
+- `drawTile()` in `sprites.js` is no longer used by the game, only by `asset_test`. Cache stamp **v=69**.
+
 ## 11. How to Resume in a New Chat
 
 Start a new conversation and say something like:
 
 "Continue Avernus Descent at `/home/user/avernus-descent`. Read CONTEXT_LOG.md first.
-Latest shipped work is **v=68** (worn clothes with male/female fits). Previous: **v=67** (full body under clothes, ±10% builds); **v=66** (consistent avatar anti-aliasing); **v=65** (MapleStory rig rebuilt from measured offsets); **v=64** (avatar alignment fixes); **v=63** (MapleStory chibi avatar); **v=62** (MapleStory hair sheet); **v=61** (pre-made CC0 hair sprites); **v=60** (anime/Toriyama portrait pass); **v=59** (BG3-style appearance editor); **v=58** (creation-screen portraits); **v=57** (optimization + correctness sweep); **v=56** (combat log prints initiative and auto-scrolls); **v=55** (Magic Missile darts are guided — they curve around intervening
+Latest shipped work is **v=69** (isometric view). Previous: **v=68** (worn clothes with male/female fits); **v=67** (full body under clothes, ±10% builds); **v=66** (consistent avatar anti-aliasing); **v=65** (MapleStory rig rebuilt from measured offsets); **v=64** (avatar alignment fixes); **v=63** (MapleStory chibi avatar); **v=62** (MapleStory hair sheet); **v=61** (pre-made CC0 hair sprites); **v=60** (anime/Toriyama portrait pass); **v=59** (BG3-style appearance editor); **v=58** (creation-screen portraits); **v=57** (optimization + correctness sweep); **v=56** (combat log prints initiative and auto-scrolls); **v=55** (Magic Missile darts are guided — they curve around intervening
 creatures/objects and always hit the chosen target, per 5e). Stay ready for the next play-test bug or polish request."
 
 The workspace (including this file and `.git`) persists across chats. GitHub

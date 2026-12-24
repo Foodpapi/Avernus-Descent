@@ -32,7 +32,7 @@ function makeElement(tag) {
   const el = {
     tagName: (tag || 'div').toUpperCase(),
     children: [],
-    style: {},
+    style: { setProperty() {} },
     dataset: {},
     _listeners: {},
     className: '',

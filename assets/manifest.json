@@ -548,6 +548,20 @@
       "h": 56
     },
     {
+      "file": "iso/tiles.png",
+      "kind": "tile",
+      "desc": "isometric block faces (atlas, see src/render/isoart.js)",
+      "w": 512,
+      "h": 512
+    },
+    {
+      "file": "iso/props.png",
+      "kind": "object",
+      "desc": "isometric scenery (atlas, see src/render/isoart.js)",
+      "w": 640,
+      "h": 309
+    },
+    {
       "file": "objects/pillar.png",
       "kind": "object",
       "desc": "Pillar",

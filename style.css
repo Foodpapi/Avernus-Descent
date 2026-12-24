@@ -378,7 +378,7 @@ h3 { font-size: 18px; margin-top: 8px; }
 #ui.combat { overflow: hidden; height: 100%; }
 .combat-root { display: flex; height: 100%; width: 100%; }
 .canvas-wrap { flex: 1; position: relative; overflow: hidden; background: #06060c; }
-.canvas-wrap canvas { position: absolute; top: 0; left: 0; image-rendering: pixelated; touch-action: none; }
+.canvas-wrap canvas { position: absolute; top: 0; left: 0; touch-action: none; }
 .combat-hud {
   width: 330px; background: var(--bg2); border-left: 1px solid var(--border);
   display: flex; flex-direction: column; gap: 6px; padding: 8px; overflow: hidden;
@@ -600,7 +600,7 @@ p.penalty { color: var(--red); }
 
 /* ---------- walkable scenes (hub / camp / town) ---------- */
 #ui.walk { overflow-y: auto; height: 100%; }
-.walk-root { max-width: 720px; margin: 0 auto; padding: 14px 16px 30px; display: flex; flex-direction: column; gap: 10px; }
+.walk-root { max-width: 1000px; margin: 0 auto; padding: 14px 16px 30px; display: flex; flex-direction: column; gap: 10px; }
 .walk-banner {
   background: var(--panel); border: 1px solid var(--gold); border-radius: 8px;
   padding: 10px 14px; display: flex; flex-direction: column; gap: 3px;
@@ -611,22 +611,24 @@ p.penalty { color: var(--red); }
   position: relative; border: 2px solid #2a2a3c; border-radius: 8px;
   overflow: hidden; background: #0a0a12; margin: 0 auto;
 }
-#walk-canvas { display: block; image-rendering: pixelated; }
+#walk-canvas { display: block; }
 .walk-npc-layer { position: absolute; inset: 0; pointer-events: none; }
 .walk-npc {
-  position: absolute; transform: translate(-50%, -60%);
+  position: absolute; transform: translate(-50%, -75%);
   pointer-events: auto; cursor: pointer; text-align: center;
   display: flex; flex-direction: column; align-items: center; gap: 1px;
   filter: drop-shadow(0 2px 3px rgba(0,0,0,.8));
 }
 .walk-npc-emoji {
-  font-size: 24px; line-height: 1; background: rgba(10,10,18,.7);
-  border: 2px solid #55556a; border-radius: 50%; padding: 4px;
+  font-size: calc(24px * var(--iso, 1)); line-height: 1; background: rgba(10,10,18,.7);
+  border: 2px solid #55556a; border-radius: 50%; padding: calc(4px * var(--iso, 1));
 }
 .walk-npc-name {
-  font-size: 9.5px; color: #e8e0c8; background: rgba(10,10,18,.85);
+  font-size: max(7.5px, calc(10px * var(--iso, 1))); color: #e8e0c8; background: rgba(10,10,18,.85);
   padding: 1px 5px; border-radius: 8px; white-space: nowrap;
 }
+.walk-npc-body { transform: translate(-50%, calc(-52px * var(--iso, 1))); }
+.walk-npc-body .walk-npc-emoji { width: calc(30px * var(--iso, 1)); height: calc(54px * var(--iso, 1)); opacity: 0; padding: 0; border: 0; } /* the canvas draws them; this is the click target */
 .walk-npc.walk-near .walk-npc-emoji { border-color: var(--gold-bright); box-shadow: 0 0 8px rgba(240,208,96,.5); }
 .walk-npc.walk-near .walk-npc-name { color: var(--gold-bright); }
 .walk-hud {

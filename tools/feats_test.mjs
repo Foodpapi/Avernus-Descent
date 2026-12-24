@@ -426,7 +426,7 @@ const rng = makeRng(1212);
   };
   const radialBtn = (labelPart) => [...document.querySelectorAll('.radial .radial-btn')].find(b => b.textContent.includes(labelPart));
   const canvas = document.querySelector('#combat-canvas');
-  const tileXY = (tx, ty) => ({ clientX: ((tx + 0.5) / combat.w) * canvas.width, clientY: ((ty + 0.5) / combat.h) * canvas.height, button: 0 });
+  const tileXY = (tx, ty) => { const c = ui.combatTilePoint(tx, ty); return { clientX: c.x, clientY: c.y, button: 0 }; };
   let heroTurn = false;
   for (let i = 0; i < 160 && !heroTurn && !combat.over; i++) {
     await sleep(300);

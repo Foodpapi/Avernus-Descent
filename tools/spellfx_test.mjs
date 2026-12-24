@@ -167,7 +167,7 @@ const rng = makeRng(5150);
   };
   const radialBtn = (labelPart) => [...document.querySelectorAll('.radial .radial-btn')].find(b => b.textContent.includes(labelPart));
   const canvas = document.querySelector('#combat-canvas');
-  const tileXY = (tx, ty) => ({ clientX: ((tx + 0.5) / combat.w) * canvas.width, clientY: ((ty + 0.5) / combat.h) * canvas.height, button: 0 });
+  const tileXY = (tx, ty) => { const c = ui.combatTilePoint(tx, ty); return { clientX: c.x, clientY: c.y, button: 0 }; };
 
   let heroTurn = false;
   for (let i = 0; i < 160 && !heroTurn && !combat.over; i++) {
@@ -227,7 +227,7 @@ const rng = makeRng(5150);
   ui.combatScreen();
   ui.combatScreenInputs();
   const canvas2 = document.querySelector('#combat-canvas');
-  const tileXY2 = (tx, ty) => ({ clientX: ((tx + 0.5) / combat2.w) * canvas2.width, clientY: ((ty + 0.5) / combat2.h) * canvas2.height, button: 0 });
+  const tileXY2 = (tx, ty) => { const c = ui.combatTilePoint(tx, ty); return { clientX: c.x, clientY: c.y, button: 0 }; };
   const clickBtn2 = (labelPart) => {
     const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes(labelPart));
     if (!b) throw new Error('no button ' + labelPart);

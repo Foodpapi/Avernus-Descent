@@ -89,11 +89,7 @@ step('booted into combat');
 const canvas = document.querySelector('#combat-canvas');
 if (!canvas) fail('no combat canvas');
 const W = G.combat.w, H = G.combat.h;
-const clientXY = (tx, ty) => ({
-  clientX: ((tx + 0.5) / W) * canvas.width,
-  clientY: ((ty + 0.5) / H) * canvas.height,
-  button: 0,
-});
+const clientXY = (tx, ty) => { const c = ui.combatTilePoint(tx, ty); return { clientX: c.x, clientY: c.y, button: 0 }; };
 const press = (tx, ty) => {
   const ev = new dom.window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, ...clientXY(tx, ty) });
   canvas.dispatchEvent(ev);
