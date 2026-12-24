@@ -659,12 +659,81 @@ codes matter. Do NOT run suites through `headless.js` — that file is its own s
   - Hair is unchanged: `drawMsHair` already aligns the hair's baked-in face oval to the head's face at `FACE`, so it was centered; the perceived hair drift was the misplaced eyes.
 - **Verification:** `npm test` exit 0 (32 suites + headless, same 10W/30L report); `node tools/build.js` OK. Cache stamp bumped to **v=64**; hard-refresh to see it.
 
+## 10.14 MapleStory rig rebuilt from measured offsets — v=65 (2026-12-23)
+
+- **How it was measured:** the user's in-game character screenshot is a clean 3x upscale, so its
+  native pixels were recovered and the `assets/body` sprites matched against its black outline.
+  It is the `stand1` pose: head 024, torso 116 at (+6,+33) and arm 115 at (+24,+35) from the head
+  sprite's top-left (arm outline matches 100%). Slim/Broad use the other two stand1 frames
+  (114+113, 118+117).
+- **Root causes of v=63/64 misalignment:** (1) sheets were sliced at `width / 10` = 83.5 px, but the
+  real grid is 78 px cells on an 83x82 pitch with a 5/4 px border, so art drifted up to 5 px across
+  a row; (2) torso/arm parts came from walk and attack poses, plus a mirrored arm that no MapleStory
+  pose has (the far hand is part of the torso sprite); (3) hair was aligned to the visible face
+  opening, not the skull; (4) the eye sheet is zoomed in more than the hair sheet (0.37 vs 0.66);
+  (5) outfits are inventory icons and need fitting per item by bounding box; (6) the "shoes" list
+  held robes, a stick and empty cells, and "bottoms" held a shoe.
+- **Now:** `avatar.js` composes in native MapleStory pixels (`BODY_PRESETS`, `RIG`, `HAIR_FIT`) into
+  a 2x buffer and scales it without smoothing. Layer order: back hair, torso, arm, bottom, shoes,
+  top, hands, head, face, front hair. Long hair passes behind the body. Robes (cells 124-131) moved
+  to the Top gallery and hide the bottoms.
+- **Colour:** skin shading is warm rather than grey; hair colour remaps the black sheet's brightness
+  so blonde/silver/etc. are actually visible, and ribbons/flowers keep their own colours.
+- The creation strip and mirror now repaint when sheets finish loading (they could stay blank).
+- `tools/appearance_test.mjs` asserts the grid, rig anchors and outfit groups. Cache stamp **v=65**.
+
+## 10.15 Consistent anti-aliasing on the avatar — v=66 (2026-12-23)
+
+- **Root cause:** body parts are 1:1 pixel art drawn with nearest-neighbour scaling, while the
+  hair/face/outfit sheets hold 1.5-3 source pixels per native pixel with feathered edges; the whole
+  frame then went through a 2x buffer that was also enlarged without smoothing.
+- **Fix:** `smoothSprite()` in `avatar.js` rebuilds each body part at 4x: silhouette and ink lines
+  are blurred and thresholded separately (stair-steps become curves with a soft edge, and the
+  outline thins to match the hair's), and shading is blended. The low-res buffer is gone: every
+  layer is drawn once, smoothed, at output resolution (supersedes that part of 10.14).
+- Hands are cut out as closed sprites before smoothing (`nearHand`, `farHand`) so they have no
+  square clip edges over clothes; sleeveless tops show the whole arm.
+- `mshair.js`: feathered hairline and neck cut-out, removed jaw specks, and the behind-the-neck
+  fill only applies to hair that really runs past the chin.
+- Head keying is stricter (warm skin only), so pale hair (style 121) and white streaks survive; bald
+  styles draw no hair; the baked forehead shine is removed so it no longer shows on dark skin.
+- Cache stamp **v=66**.
+
+## 10.16 Full body under the clothes, ±10% builds — v=67 (2026-12-23)
+
+- **Root cause:** `compose()` skipped the arm sprite under sleeved tops and re-drew only closed-off
+  hand cut-outs in front, so dressed characters had floating hands and no arms.
+- **Now** the complete `stand1` body (`BODY` in `avatar.js`, re-verified against a second in-game
+  screenshot: head and arm outlines match 100%) is always drawn, then bottoms, shoes and top on it.
+  Each arm comes out in front of the garment below its cuff; `cuffY()` reads the sleeve length from
+  the art, so short sleeves show forearms and long ones only hands.
+- **Builds:** all three use the same sprites; Slim is 90% and Broad 110% of everything below the
+  neck (clothes included). The head is unchanged and the feet stay on the same ground line. This
+  replaces the three-frame builds of 10.14.
+- Skin shading uses MapleStory's sampled colour ramp for warm skins; green/blue/purple hides just
+  darken. Tops are wider so sleeves cover the shoulders; shoe icons are levelled so both soles
+  touch the ground. Cache stamp **v=67**.
+
+## 10.17 Worn clothes with male/female fits — v=68 (2026-12-23)
+
+- **Root cause:** the inventory icon itself was scaled onto the body. In MapleStory the worn sprite is
+  a different drawing. New `src/render/outfits.js` tailors one from each icon; the gallery still
+  shows the icon.
+- **Tops/bottoms:** pattern tables (`TOPS`, `BOTTOMS`) give icon coordinates for the front panel,
+  sleeves, hips, legs or skirt; each panel is warped onto the body's shape and outlined. **Shoes** are
+  drawn as flat side profiles from the colours/details in `SHOES`, sized to the in-game reference.
+- **Fits:** look-alike icons are paired into one design (`m`/`f`), single icons get both cuts, and
+  women-only pieces (4, 10, 43, 49, 55, 59, 87) have just a female cut. `appearance.fit` is
+  `male`/`female`; saved `outfit*` indexes stay valid, and heroes without `fit` keep their icon.
+- Arms are now layered over the clothes, each with its own sleeve. `RIG.top/robe/bottom/shoes`,
+  `cuffY`, `soleTilt` and `drawForearm` are gone. Cache stamp **v=68**.
+
 ## 11. How to Resume in a New Chat
 
 Start a new conversation and say something like:
 
 "Continue Avernus Descent at `/home/user/avernus-descent`. Read CONTEXT_LOG.md first.
-Latest shipped work is **v=64** (avatar body-part and feature alignment fixes). Previous: **v=63** (MapleStory chibi avatar); **v=62** (MapleStory hair sheet); **v=61** (pre-made CC0 hair sprites); **v=60** (anime/Toriyama portrait pass); **v=59** (BG3-style appearance editor); **v=58** (creation-screen portraits); **v=57** (optimization + correctness sweep); **v=56** (combat log prints initiative and auto-scrolls); **v=55** (Magic Missile darts are guided — they curve around intervening
+Latest shipped work is **v=68** (worn clothes with male/female fits). Previous: **v=67** (full body under clothes, ±10% builds); **v=66** (consistent avatar anti-aliasing); **v=65** (MapleStory rig rebuilt from measured offsets); **v=64** (avatar alignment fixes); **v=63** (MapleStory chibi avatar); **v=62** (MapleStory hair sheet); **v=61** (pre-made CC0 hair sprites); **v=60** (anime/Toriyama portrait pass); **v=59** (BG3-style appearance editor); **v=58** (creation-screen portraits); **v=57** (optimization + correctness sweep); **v=56** (combat log prints initiative and auto-scrolls); **v=55** (Magic Missile darts are guided — they curve around intervening
 creatures/objects and always hit the chosen target, per 5e). Stay ready for the next play-test bug or polish request."
 
 The workspace (including this file and `.git`) persists across chats. GitHub

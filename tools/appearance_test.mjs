@@ -57,6 +57,33 @@ for (const race of Object.keys(A.RACE_STYLE)) {
 ok(total >= Object.keys(A.RACE_STYLE).length * 100, `total catalog is ${total} styles`);
 ok(A.appearanceSummary(A.randomAppearance('elf', makeRng(7)), 'elf').includes('Elf'), 'summary names the race');
 
+console.log('— MapleStory rig');
+const { cellRect, GRID, MS_SHEET, HAIR_FIT } = await import('../src/render/mshair.js');
+const { RIG, BODY } = await import('../src/render/avatar.js');
+const { readFileSync } = await import('node:fs');
+const pngSize = f => { const b = readFileSync(new URL(`../${f}`, import.meta.url)); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
+const [sheetW, sheetH] = pngSize(MS_SHEET.src);
+ok(GRID.x0 + 10 * GRID.pitchX === sheetW && GRID.y0 + MS_SHEET.rows * GRID.pitchY === sheetH, 'cell grid tiles the hair sheet exactly');
+ok(cellRect(19).x === 752 && cellRect(19).y === 86, 'last column does not drift');
+// Offsets matched against an in-game stand1 character.
+ok(BODY.torso === 116 && BODY.arm === 115 && `${BODY.torsoAt}|${BODY.armAt}` === '6,33|24,35', 'body is the in-game stand1 pose');
+ok(BODY.torsoAt[1] + pngSize(`assets/body/white-${BODY.torso}.png`)[1] === BODY.ground, 'feet stand on the ground line');
+ok(A.BODY_PRESETS.map(p => `${p.id}:${p.scale}`).join() === 'slim:0.9,average:1,broad:1.1', 'slim/broad scale the body by 10%');
+// Baked-in head (x 13-65, chin 64) and face features (eyes 17/60 @ 38, mouth 58).
+ok(Math.abs(HAIR_FIT.dy + 64 * HAIR_FIT.scale - 34) < 1, 'hair sheet chin lands on the head sprite chin');
+ok(Math.abs(HAIR_FIT.dx + 13 * HAIR_FIT.scale - 1) < 1, 'hair sheet skull lands on the head sprite skull');
+ok(Math.abs(RIG.eyes.dx + 38.6 * RIG.eyes.scale - 15.2) < 1, 'eyes centre on the 3/4-view face');
+ok(Math.abs(RIG.eyes.dy + 38 * RIG.eyes.scale - 24) < 1, 'eyes sit on the eye line');
+const inRange = (g, lo, hi) => A.OUTFIT_GROUPS[g].every(o => o.index >= lo && o.index <= hi);
+ok(inRange('bottoms', 39, 77) && inRange('shoes', 78, 123) && A.OUTFIT_GROUPS.tops.every(o => o.index <= 38 || (o.index >= 124 && o.index <= 131)), 'outfit groups only hold their own kind');
+
+const { outfitFor } = await import('../src/render/outfits.js');
+const cells = g => [...new Set(A.OUTFIT_GROUPS[g].flatMap(o => [o.male, o.female]).filter(i => i !== undefined))].length;
+ok(cells('tops') === 47 && cells('bottoms') === 39 && cells('shoes') === 46, 'every clothing icon belongs to a design');
+ok(outfitFor('bottoms', 44, 'male').icon === 44 && outfitFor('bottoms', 44, 'female').icon === 45, 'a design swaps icon with the fit');
+ok(outfitFor('tops', 10, 'male').cut === 'female', "women's designs only have the female cut");
+ok(outfitFor('shoes', 95).icon === 95, 'heroes saved without a fit keep their icon');
+
 console.log('— mirror editor flow');
 const G = { meta: { ...Run.defaultMeta(), shards: 5000 }, hero: null, run: null, combat: null };
 ui.setG(G);
@@ -88,6 +115,8 @@ const swatches = [...document.querySelectorAll('.swatch')];
 ok(swatches.length > 10, `color swatches rendered (${swatches.length})`);
 swatches[3].dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
 ok(swatches[3].classList.contains('selected'), 'picked swatch is marked selected');
+clickBtn('Female');
+ok([...document.querySelectorAll('.opt.selected')].some(b => b.dataset.value === 'female'), 'clothing fit can be switched');
 clickBtn('Randomize');
 ok(document.querySelector('.hair-opt.selected'), 'randomize keeps a valid selection');
 clickBtn('Done');

@@ -9,13 +9,13 @@
 // visual layer now comes from the supplied MapleStory sprite sheets.
 // ============================================================================
 
-import { MS_STYLES, drawMsHair, preloadMsHair } from './mshair.js';
+import { MS_STYLES } from './mshair.js';
 import {
-  BODY_PRESETS, EYE_STYLES, OUTFIT_GROUPS,
-  drawAvatar, preloadAvatar, drawEyeThumb, drawOutfitThumb,
+  BODY_PRESETS, EYE_STYLES, OUTFIT_GROUPS, FITS,
+  drawAvatar, drawHeadThumb, preloadAvatar, onAvatarAssetsChanged, drawEyeThumb, drawOutfitThumb,
 } from './avatar.js';
 
-export { BODY_PRESETS, EYE_STYLES, OUTFIT_GROUPS, drawEyeThumb, drawOutfitThumb };
+export { BODY_PRESETS, EYE_STYLES, OUTFIT_GROUPS, FITS, drawEyeThumb, drawOutfitThumb, onAvatarAssetsChanged };
 
 export const RACE_STYLE = {
   human: { name: 'Human', hairLabel: 'Hair' },
@@ -87,6 +87,7 @@ export function defaultAppearance(raceId) {
   const race = RACE_STYLE[raceId] ? raceId : 'human';
   return {
     body: 'average',
+    fit: 'male',
     skin: SKIN_TONES[race][0],
     eyes: 0,
     hairStyle: hairStylesFor(race)[0].id,
@@ -101,6 +102,7 @@ export function randomAppearance(raceId, rng) {
   const race = RACE_STYLE[raceId] ? raceId : 'human';
   return {
     body: rng.pick(BODY_PRESETS).id,
+    fit: rng.pick(FITS).id,
     skin: rng.pick(SKIN_TONES[race]),
     eyes: rng.int(0, EYE_STYLES.length - 1),
     hairStyle: rng.pick(hairStylesFor(race)).id,
@@ -133,17 +135,10 @@ export function drawHairThumb(ctx, size, app, raceId) {
   if (!ctx) return;
   const race = RACE_STYLE[raceId] ? raceId : 'human';
   const style = hairStyleById(app.hairStyle, race);
-  ctx.clearRect(0, 0, size, size);
-  const head = { cx: size / 2, top: size * 0.16, faceH: size * 0.46, halfW: size * 0.21, chin: size * 0.62 };
-  ctx.fillStyle = app.skin;
-  ctx.beginPath();
-  ctx.ellipse(head.cx, head.top + head.faceH * 0.5, head.halfW, head.faceH * 0.5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  drawMsHair(ctx, style ? style.sheet : 0, head, app.hairColor);
+  drawHeadThumb(ctx, size, { ...app, hairIndex: style ? style.sheet : 0 });
 }
 
 // Warm the sheets as soon as the UI module loads (no-op in headless tests).
-preloadMsHair();
 preloadAvatar();
 
 export { RACE_IDS };

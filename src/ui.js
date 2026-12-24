@@ -12,7 +12,7 @@ import { HUB_MAP, CAMP_MAP, TOWN_MAP } from './data/hub.js';
 import { createWalk, addNpc, isWalkable, tryMove as walkTryMove, npcAt, npcNear, findWalkPath, findWalkPathToNpc } from './game/walk.js';
 import { onAssetsChanged, preloadAll, hasUncachedAssets } from './render/assets.js';
 import { portraitCanvas } from './render/sprites.js';
-import { SKIN_TONES, HAIR_COLORS, BODY_PRESETS, EYE_STYLES, OUTFIT_GROUPS, raceStyle, hairStylesFor, defaultAppearance, randomAppearance, drawPortrait, drawHairThumb, drawEyeThumb, drawOutfitThumb, appearanceSummary } from './render/appearance.js';
+import { SKIN_TONES, HAIR_COLORS, BODY_PRESETS, EYE_STYLES, OUTFIT_GROUPS, FITS, raceStyle, hairStylesFor, defaultAppearance, randomAppearance, drawPortrait, drawHairThumb, drawEyeThumb, drawOutfitThumb, onAvatarAssetsChanged, appearanceSummary } from './render/appearance.js';
 import { LOCATIONS, LOCATION_MAP, OBSTACLES, obstacleBlocksProjectile } from './data/locations.js';
 import { FEATS, FEAT_MAP, ELEMENT_CHOICES } from './data/feats.js';
 import { drawTile, drawUnitSprite, TILE_SIZE, SPRITE_W, SPRITE_H } from './render/sprites.js';
@@ -723,7 +723,10 @@ function lookStrip(state, raceId) {
   const canvas = el('canvas', 'look-mini');
   canvas.width = 132; canvas.height = 176;
   const ctx = canvas.getContext('2d');
-  if (ctx) drawPortrait(ctx, canvas.width, canvas.height, state.appearance, raceId, { classId: state.classId, background: false });
+  const paint = () => { if (ctx) drawPortrait(ctx, canvas.width, canvas.height, state.appearance, raceId, { classId: state.classId, background: false }); };
+  paint();
+  // Sprite sheets load asynchronously: repaint as they arrive, while on screen.
+  const unsub = onAvatarAssetsChanged(() => { if (canvas.isConnected) paint(); else unsub(); });
   row.appendChild(canvas);
   const info = div('look-info');
   info.appendChild(h('div', 'look-title', `${raceStyle(raceId).name} Visage`));
@@ -780,7 +783,12 @@ function openAppearanceEditor(state, raceId) {
   foot.appendChild(btn('Done', () => closeEditor(), 'primary'));
   panel.appendChild(foot);
 
+  let shownFit = app.fit;
+  const repaintThumbs = () => {
+    for (const tc of lazyThumbs) if (tc._painted) { tc._painted = false; paintThumb(tc); }
+  };
   const redraw = () => {
+    if (app.fit !== shownFit) { shownFit = app.fit; repaintThumbs(); } // icons follow the fit
     const ctx = canvas.getContext('2d');
     if (ctx) drawPortrait(ctx, canvas.width, canvas.height, app, raceId, { classId: state.classId });
     summary.textContent = appearanceSummary(app, raceId);
@@ -883,7 +891,8 @@ function openAppearanceEditor(state, raceId) {
     return sec;
   };
 
-  const outfitGallery = (title, key, items) => {
+  const outfitGallery = (title, key, group) => {
+    const items = OUTFIT_GROUPS[group];
     const sec = div('appearance-group');
     sec.appendChild(h('div', 'appearance-label', `${title} · ${items.length}`));
     const wrap = div('hair-grid');
@@ -894,7 +903,7 @@ function openAppearanceEditor(state, raceId) {
       b.setAttribute('aria-label', item.name);
       b.dataset.group = key;
       b.dataset.value = String(item.index);
-      b.appendChild(thumbFor((c) => drawOutfitThumb(c, 46, item.index)));
+      b.appendChild(thumbFor((c) => drawOutfitThumb(c, 46, group, item.index, app.fit)));
       b.classList.toggle('selected', app[key] === item.index);
       b.addEventListener('click', () => {
         app[key] = item.index;
@@ -912,12 +921,19 @@ function openAppearanceEditor(state, raceId) {
   right.appendChild(eyeGallery());
   right.appendChild(hairGallery());
   right.appendChild(swatchGroup('Hair Color', 'hairColor', HAIR_COLORS));
-  right.appendChild(outfitGallery('Top', 'outfitTop', OUTFIT_GROUPS.tops));
-  right.appendChild(outfitGallery('Bottom', 'outfitBottom', OUTFIT_GROUPS.bottoms));
-  right.appendChild(outfitGallery('Shoes', 'outfitShoes', OUTFIT_GROUPS.shoes));
+  right.appendChild(optGroup('Clothing Fit', 'fit', FITS));
+  right.appendChild(outfitGallery('Top', 'outfitTop', 'tops'));
+  right.appendChild(outfitGallery('Bottom', 'outfitBottom', 'bottoms'));
+  right.appendChild(outfitGallery('Shoes', 'outfitShoes', 'shoes'));
 
   overlay.appendChild(panel);
+  const unsubAssets = onAvatarAssetsChanged(() => {
+    if (!overlay.isConnected) { unsubAssets(); return; }
+    redraw();
+    repaintThumbs();
+  });
   const closeEditor = () => {
+    unsubAssets();
     if (overlay._io) { overlay._io.disconnect(); overlay._io = null; }
     overlay.remove();
     renderCreation(state);
