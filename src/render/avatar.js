@@ -293,7 +293,7 @@ function drawPart(ctx, n, skin, at, prep) {
 }
 
 // Paint the layers back to front; one unit is one native pixel.
-function compose(ctx, app) {
+function compose(ctx, app, strands) {
   const { scale } = BODY_PRESETS.find(p => p.id === app.body) || BODY_PRESETS[1];
   const { skin } = app;
   const wear = (group, index) => wornPiece(group, index, app.fit, i => sheetCell(OUTFITS, i));
@@ -302,7 +302,7 @@ function compose(ctx, app) {
   // Feet stay on the ground, so the head rides up or down with the build.
   ctx.translate(0, (BODY.ground - BODY.neck.y) * (1 - scale));
 
-  drawMsHair(ctx, app.hairIndex, 0, 0, 1, app.hairColor, 'back');
+  drawMsHair(ctx, app.hairIndex, 0, 0, 1, app.hairColor, 'back', strands);
 
   ctx.save();
   ctx.translate(BODY.neck.x, BODY.neck.y);
@@ -338,7 +338,7 @@ function compose(ctx, app) {
   ctx.beginPath();
   ctx.rect(-HEAD.x, -HEAD.y * 2, AVATAR_W, HEAD.y * 2 + CHIN_Y);
   ctx.clip();
-  drawMsHair(ctx, app.hairIndex, 0, 0, 1, app.hairColor, 'front');
+  drawMsHair(ctx, app.hairIndex, 0, 0, 1, app.hairColor, 'front', strands);
   ctx.restore();
 }
 
@@ -359,7 +359,7 @@ export function drawAvatar(ctx, w, h, app, raceId, opts = {}) {
   ctx.translate(ox, oy);
   ctx.scale(S, S);
   ctx.translate(HEAD.x, HEAD.y);
-  compose(ctx, app);
+  compose(ctx, app, opts.strands);
   ctx.restore();
 }
 

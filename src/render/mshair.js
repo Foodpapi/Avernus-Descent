@@ -276,14 +276,15 @@ export const HAIR_FIT = { scale: 0.66, dx: -7.6, dy: -8.4 };
 
 // Draw one hairstyle with the head sprite's top-left at (x, y) and `s` canvas
 // units per native MapleStory pixel. Returns true when something was drawn.
-export function drawMsHair(ctx, index, x, y, s, color, layer = 'front') {
+export function drawMsHair(ctx, index, x, y, s, color, layer = 'front', strands = null) {
   if (state !== 'ready' || !sheet || !ctx) return false;
   const cell = cells.get(index) || processCell(index);
   if (!cell) return false;
   const sprite = color ? tintedCell(cell[layer], color, cell.level) : cell[layer];
   const size = GRID.size * HAIR_FIT.scale * s;
   try {
-    ctx.drawImage(sprite, x + HAIR_FIT.dx * s, y + HAIR_FIT.dy * s, size, size);
+    if (strands) strands.draw(ctx, sprite, x + HAIR_FIT.dx * s, y + HAIR_FIT.dy * s, size);
+    else ctx.drawImage(sprite, x + HAIR_FIT.dx * s, y + HAIR_FIT.dy * s, size, size);
   } catch (e) { return false; }
   return true;
 }

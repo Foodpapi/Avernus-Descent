@@ -21,6 +21,9 @@ import {
   footstepsForLocation,
 } from '../data/sounds.js';
 
+import { WINDUP, motionOn } from './feel.js';
+import { impulse } from './acoustics.js';
+
 const VOL_DEFAULTS = { master: 0.9, sfx: 0.8, music: 0.5, ambience: 0.4 };
 const FADE_MS = 1.1; // crossfade seconds for music/ambience
 
@@ -29,6 +32,8 @@ let master = null;
 let sfxGain = null;
 let musicGain = null;
 let ambienceGain = null;
+let reverbIn = null;   // sounds with an echo are also sent here
+let room = null;       // the ConvolverNode + gain of the current place
 
 let prefs = { muted: false, vols: { ...VOL_DEFAULTS } };
 let initialized = false;
@@ -135,7 +140,7 @@ function resolveFile(slotPath) {
 // ---------------------------------------------------------------------------
 // Playback
 // ---------------------------------------------------------------------------
-function scheduleBuffer(buf, { vol = 1, rate = 1, delay = 0, loop = false, channel = 'sfx', fade = 0 } = {}) {
+function scheduleBuffer(buf, { vol = 1, rate = 1, delay = 0, loop = false, channel = 'sfx', fade = 0, heard = null } = {}) {
   if (!ctx || !buf) return null;
   const when = ctx.currentTime + delay / 1000;
   const src = ctx.createBufferSource();
@@ -149,10 +154,99 @@ function scheduleBuffer(buf, { vol = 1, rate = 1, delay = 0, loop = false, chann
     g.gain.setValueAtTime(0.0001, when);
     g.gain.exponentialRampToValueAtTime(Math.max(0.0001, vol), when + fade);
   }
-  src.connect(g).connect(ch);
+  src.connect(g);
+  const nodes = [g];
+  let out = g;
+  if (heard) out = placeSound(g, heard, ch, nodes);
+  out.connect(ch);
   src.start(when);
-  if (!loop) src.onended = () => { try { g.disconnect(); } catch (e) { /* noop */ } };
+  if (!loop) src.onended = () => { for (const n of nodes) { try { n.disconnect(); } catch (e) { /* noop */ } } };
   return { src, gain: g };
+}
+
+// ---------------------------------------------------------------------------
+// Where sounds come from. The rules say who is acting (act / from); the screen
+// says what that sounds like from where the player stands (setSpace).
+// ---------------------------------------------------------------------------
+let space = null;  // {locate(point) → {pan, gain, cutoff, wet}, room}
+let cue = null;    // {src, dst, start, lag} for sounds triggered in this instant
+let burst = 0;     // acts resolved in this same instant play one after another
+
+// Sounds of a blow arriving, as opposed to one being thrown.
+const LANDS = /^(combat\/(miss|crit|hit|fall)|units\/(death|grunt)|spells\/impact|weapons\/[a-z_]*hit)/;
+
+function setCue(c) {
+  if (!cue && typeof queueMicrotask === 'function') queueMicrotask(() => { cue = null; burst = 0; });
+  cue = c;
+}
+
+/** Sounds from here on come from this point ({x, y} in tiles). */
+export function from(point) {
+  if (audioAvailable()) setCue({ src: { x: point.x, y: point.y }, dst: null, start: 0, lag: 0 });
+}
+
+/** Someone acts on a target. Returns how many ms to wait for earlier acts. */
+export function act(src, dst, flight) {
+  if (!motionOn()) { from(src); return 0; }
+  const start = burst * 280;
+  setCue({ src: { x: src.x, y: src.y }, dst: { x: dst.x, y: dst.y }, start, lag: start + WINDUP + flight - 80 });
+  burst++;
+  return start;
+}
+
+/** @param {?{locate:Function, room:string}} s how the current scene sounds */
+export function setSpace(s) {
+  space = s;
+  useRoom(s && s.room);
+}
+
+function useRoom(name) {
+  if (!ctx || !reverbIn || !ctx.createConvolver) return;
+  if (room && room.name === name) return;
+  const now = ctx.currentTime;
+  if (room) {
+    const old = room;
+    old.gain.gain.setTargetAtTime(0, now, 0.25);
+    setTimeout(() => { try { reverbIn.disconnect(old.node); old.gain.disconnect(); } catch (e) { /* noop */ } }, 1500);
+  }
+  room = null;
+  const ir = name && impulse(name, ctx.sampleRate);
+  if (!ir) return;
+  const buf = ctx.createBuffer(2, ir[0].length, ctx.sampleRate);
+  ir.forEach((data, i) => buf.getChannelData(i).set(data));
+  const node = ctx.createConvolver();
+  node.buffer = buf;
+  const gain = ctx.createGain();
+  gain.gain.value = 0;
+  gain.gain.setTargetAtTime(1, now, 0.25);
+  reverbIn.connect(node).connect(gain).connect(sfxGain);
+  room = { name, node, gain };
+}
+
+// Distance and walls muffle a sound, its side of the screen pans it, and part
+// of it goes round the room. Returns the node to connect to the channel.
+function placeSound(input, heard, ch, nodes) {
+  const add = (n) => { nodes.push(n); return n; };
+  const level = add(ctx.createGain());
+  level.gain.value = heard.gain;
+  let last = input.connect(level);
+  if (heard.cutoff < 18000) {
+    const f = add(ctx.createBiquadFilter());
+    f.type = 'lowpass';
+    f.frequency.value = heard.cutoff;
+    last = last.connect(f);
+  }
+  if (reverbIn && heard.wet > 0) {
+    const send = add(ctx.createGain());
+    send.gain.value = heard.wet;
+    last.connect(send).connect(reverbIn);
+  }
+  if (ctx.createStereoPanner) {
+    const p = add(ctx.createStereoPanner());
+    p.pan.value = heard.pan;
+    last = last.connect(p);
+  }
+  return last;
 }
 
 function lastTime(key) { return lastPlayed.get(key) || 0; }
@@ -183,13 +277,21 @@ export function play(candidates, opts = {}) {
   let rate = opts.rate || 1;
   if (opts.jitter) rate *= 1 + (Math.random() * 2 - 1) * opts.jitter;
 
+  let delay = opts.delay || 0, heard = null;
+  if (cue && !key.startsWith('ui/')) {
+    const lands = !!cue.dst && LANDS.test(key);
+    delay += lands ? cue.lag : cue.start;
+    if (space) heard = space.locate(lands ? cue.dst : cue.src);
+  }
+
   resolveCandidates(list).then(buf => {
     if (!buf || !ctx) return;
     try {
       scheduleBuffer(buf, {
+        heard,
         vol: opts.vol !== undefined ? opts.vol : 1,
         rate,
-        delay: opts.delay || 0,
+        delay,
         loop: !!opts.loop,
         channel: opts.channel || 'sfx',
         fade: opts.fade || 0,
@@ -322,6 +424,8 @@ export function unlock() {
       sfxGain.connect(master);
       musicGain.connect(master);
       ambienceGain.connect(master);
+      reverbIn = ctx.createGain();
+      useRoom(space && space.room);
       master.connect(ctx.destination);
       applyGains();
     } catch (e) {

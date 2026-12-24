@@ -9,20 +9,36 @@ import { MONSTERS, ELITE_TRAITS, xpForCr } from '../data/monsters.js';
 import { LOCATION_MAP, OBSTACLES, obstacleBlocksProjectile } from '../data/locations.js';
 import { RACE_MAP, isRaceFamily } from '../data/races.js';
 import { clamp, uid } from '../rng.js';
+import * as Audio from '../game/audio.js';
+import { contactDelay } from '../game/feel.js';
 
 export const DMG_TYPES = ['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder'];
+
+// Tell the UI and the sound engine who is about to strike what. Everything the
+// rules resolve after this (numbers, effects, sounds) belongs to this act, so
+// the view can hold it back until the blow is seen to land.
+// `flight` is how long a shot is in the air, in ms (0 for a melee blow).
+export function noteAct(combat, u, at, flight = 0) {
+  if (!u || !at) return;
+  if (!combat.acts) combat.acts = [];
+  const seq = combat.actSeq = (combat.actSeq || 0) + 1;
+  const start = Audio.act(u, at, flight);
+  combat.acts.push({ seq, id: u.id, x: at.x, y: at.y, melee: !flight, start, contact: contactDelay(start, flight) });
+  if (combat.acts.length > 40) combat.acts.splice(0, combat.acts.length - 40);
+}
 
 // Floating combat text: the UI renders these as rising, fading numbers.
 export function pushPopup(combat, x, y, data) {
   if (!combat.popups) combat.popups = [];
   const t = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
-  combat.popups.push({ x, y, born: t, dur: 1100, jx: Math.round(Math.random() * 16 - 8), ...data });
+  combat.popups.push({ x, y, born: t, dur: 1100, jx: Math.round(Math.random() * 16 - 8), act: combat.actSeq, ...data });
   if (combat.popups.length > 80) combat.popups.splice(0, combat.popups.length - 80);
 }
 
 // Spell visual effects: the UI renders these (beams, projectiles, rings…).
 export function pushFx(combat, fx) {
   if (!combat.fx) combat.fx = [];
+  fx.act = combat.actSeq;
   fx.born = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
   combat.fx.push(fx);
   if (combat.fx.length > 80) combat.fx.splice(0, combat.fx.length - 80);

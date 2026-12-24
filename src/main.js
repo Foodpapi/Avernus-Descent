@@ -2,6 +2,7 @@
 import { setG, titleScreen, combatScreenInputs } from './ui.js';
 import * as Run from './game/run.js';
 import * as Audio from './game/audio.js';
+import { buildSettingsButton } from './settings.js';
 
 const meta = Run.loadSave();
 const G = {
@@ -76,6 +77,7 @@ window.addEventListener('keydown', (e) => {
 // Rebuild any DOM helpers needed on boot
 document.addEventListener('DOMContentLoaded', () => {
   buildMuteBtn();
+  buildSettingsButton();
   titleScreen();
   // combat canvas listeners are attached per combat screen via observer
   const observer = new MutationObserver(() => {

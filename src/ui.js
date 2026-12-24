@@ -10,13 +10,17 @@ import { TOWN_EVENTS } from './data/town.js';
 import { FEATURE_DESCRIPTIONS, SUBCLASS_DESCRIPTIONS, STATUS_DESCRIPTIONS, ABILITY_DESCRIPTIONS, SKILL_DESCRIPTIONS, featureDescription } from './data/features.js';
 import { HUB_MAP, CAMP_MAP, TOWN_MAP } from './data/hub.js';
 import { createWalk, addNpc, isWalkable, tryMove as walkTryMove, npcAt, npcNear, findWalkPath, findWalkPathToNpc } from './game/walk.js';
-import { onAssetsChanged, preloadAll, hasUncachedAssets } from './render/assets.js';
+import { onAssetsChanged, preloadAll, hasUncachedAssets, artBytes } from './render/assets.js';
 import { portraitCanvas } from './render/sprites.js';
 import { SKIN_TONES, HAIR_COLORS, BODY_PRESETS, EYE_STYLES, OUTFIT_GROUPS, FITS, raceStyle, hairStylesFor, defaultAppearance, randomAppearance, drawPortrait, drawHairThumb, drawEyeThumb, drawOutfitThumb, onAvatarAssetsChanged, appearanceSummary } from './render/appearance.js';
 import { LOCATIONS, LOCATION_MAP, OBSTACLES, obstacleBlocksProjectile } from './data/locations.js';
 import { FEATS, FEAT_MAP, ELEMENT_CHOICES } from './data/feats.js';
-import { drawUnitSprite } from './render/sprites.js';
-import { HW, HH, makeView, viewRatio, project, groundZ, tileCenter, pick, Decals, drawScene, ellipse, isCovered } from './render/iso.js';
+import { drawUnitSprite, makeCanvas } from './render/sprites.js';
+import { Camera, steer } from './render/camera.js';
+import { HW, HH, viewRatio, project, groundZ, tileCenter, pick, Decals, drawScene, ellipse, isCovered, lightFor, castShadow, washAt, stats } from './render/iso.js';
+import { Stage, Governor } from './render/stage.js';
+import { drawRig } from './render/rig.js';
+import { Strands } from './render/strands.js';
 import { isoTheme } from './data/isothemes.js';
 import * as Combat from './5e/combat.js';
 import * as Actions from './5e/combat_actions.js';
@@ -24,6 +28,8 @@ import { performAction } from './5e/turn.js';
 import { chooseEnemyAction, executeEnemyTurn, planEnemySteps, performEnemyStep, reactionPromptsForStep, reactionPromptsAfterStep } from './5e/ai.js';
 import * as Run from './game/run.js';
 import * as Audio from './game/audio.js';
+import { hear } from './game/acoustics.js';
+import { feel, motionOn, richOn, onFeelChanged } from './game/feel.js';
 
 export let G = null; // global state set by main
 export function setG(g) { G = g; }
@@ -337,7 +343,7 @@ export function helpScreen() {
     ['🎖 Feats', 'ASIs and feats follow CLASS level (5e rules): at class levels 4, 8, 12, 16 and 19 — plus 6 & 14 for fighters and 10 for rogues — you may take a FEAT instead of the ability score increase. Multiclassing does not change your class-level milestones: a Wizard 3 / Barbarian 1 gets no ASI until one of those classes reaches its milestone. 29 feats with real mechanics: Great Weapon Master & Sharpshooter (toggleable -5/+10), Polearm Master, Sentinel, War Caster, Elemental Adept, Lucky, Mobile, Charger, Tough, Resilient, Magic Initiate and more.'],
 
     ['🎁 Loot', 'After each victory choose loot: weapons (possibly enchanted), armor, potions, scrolls. Boss floors (every 3rd) drop better loot.'],
-    ['🎮 Controls', 'A radial menu appears around your hero each turn: ⚔ Actions (green), ⚡ Bonus Actions (orange), End Turn & Retreat (grey). Everyone gets 1 action point + 1 bonus action point per turn; Action Surge adds an action point, Haste adds one, Thief rogues get 2 bonus points, and Druids can Wild Shape into beasts (separate form HP, no spells while shaped). Click a tile to move; hold-click to inspect. Right-click / Esc cancels; Space ends turn. ⚑ Retreat keeps your hero alive but ends the run.'],
+    ['🎮 Controls', 'A radial menu appears around your hero each turn: ⚔ Actions (green), ⚡ Bonus Actions (orange), End Turn & Retreat (grey). Everyone gets 1 action point + 1 bonus action point per turn; Action Surge adds an action point, Haste adds one, Thief rogues get 2 bonus points, and Druids can Wild Shape into beasts (separate form HP, no spells while shaped). Click a tile to move; hold-click to inspect. Right-click / Esc cancels; Space ends turn. Scroll, pinch or + / − zooms; drag or the arrow keys look around; 0 shows the whole map. ⚑ Retreat keeps your hero alive but ends the run.'],
     ['🛠 Debug Console (secret)', 'Long-press the title screen\'s main button to unlock it, then press TAB during a run. Commands include "skip floor" (auto-win the floor), "heal", "gold <n>", "shards <n>", "level up".'],
 
   ];
@@ -727,6 +733,7 @@ function lookStrip(state, raceId) {
   const ctx = canvas.getContext('2d');
   const paint = () => { if (ctx) drawPortrait(ctx, canvas.width, canvas.height, state.appearance, raceId, { classId: state.classId, background: false }); };
   paint();
+  swingHair(canvas, (strands) => drawPortrait(ctx, canvas.width, canvas.height, state.appearance, raceId, { classId: state.classId, background: false, strands }));
   // Sprite sheets load asynchronously: repaint as they arrive, while on screen.
   const unsub = onAvatarAssetsChanged(() => { if (canvas.isConnected) paint(); else unsub(); });
   row.appendChild(canvas);
@@ -736,6 +743,25 @@ function lookStrip(state, raceId) {
   info.appendChild(btn('✨ Customize Appearance', () => openAppearanceEditor(state, raceId), 'primary'));
   row.appendChild(info);
   return row;
+}
+
+// Keep a portrait's hair moving for as long as it is on the page.
+function swingHair(canvas, paint) {
+  if (!motionOn()) return;
+  const strands = new Strands();
+  let last = performance.now(), seen = last, every = 32;
+  const born = last;
+  const loop = (now) => {
+    if (!canvas.isConnected && now - born > 1000) return;
+    requestAnimationFrame(loop);
+    if (now - seen > 60) every = Math.min(250, every * 1.5); // too much for this machine: ease off
+    seen = now;
+    if (now - last < every || !canvas.isConnected || !richOn()) return;
+    strands.step(now - last);
+    last = now;
+    paint(strands);
+  };
+  requestAnimationFrame(loop);
 }
 
 function openAppearanceEditor(state, raceId) {
@@ -789,6 +815,9 @@ function openAppearanceEditor(state, raceId) {
   const repaintThumbs = () => {
     for (const tc of lazyThumbs) if (tc._painted) { tc._painted = false; paintThumb(tc); }
   };
+  swingHair(canvas, (strands) => {
+    drawPortrait(canvas.getContext('2d'), canvas.width, canvas.height, app, raceId, { classId: state.classId, strands });
+  });
   const redraw = () => {
     if (app.fit !== shownFit) { shownFit = app.fit; repaintThumbs(); } // icons follow the fit
     const ctx = canvas.getContext('2d');
@@ -1041,7 +1070,7 @@ export function hubScreen() {
 
 // ============================== WALKABLE SCENES (Hub / Camp / Town) ==============================
 const UNIT_SCALE = 1.35; // unit art is sized for the old 28px square; tiles are wider now
-const WALK_HINT = '🕹 WASD / arrows to move (W ↗ · D ↘ · S ↙ · A ↖) · click a tile to walk there · [E] interact';
+const WALK_HINT = '🕹 WASD / arrows to move (W ↗ · D ↘ · S ↙ · A ↖) · click a tile to walk there · [E] interact · scroll or pinch to zoom, drag to look around';
 const CLASS_EMOJI = {
   barbarian: '💪', bard: '🎵', cleric: '✨', druid: '🌿', fighter: '⚔', monk: '👊',
   paladin: '🛡', ranger: '🏹', rogue: '🗡', sorcerer: '🔮', warlock: '😈', wizard: '🧙',
@@ -1088,6 +1117,214 @@ function drawStanding(ctx, view, sp, c, alpha = 1) {
   ctx.globalAlpha = 1;
   return box;
 }
+
+// Creatures that have two legs to walk on; the rest glide or hop.
+const NO_LEGS = new Set(['rat', 'wolf', 'hell_hound', 'owlbear', 'basilisk', 'spider', 'bat', 'beholder', 'cube', 'dragon', 'flameskull', 'harpy', 'kraken', 'mimic']);
+function hasLegs(char) {
+  return !char.wildShapeForm && !(char.stats && char.sprite && NO_LEGS.has(char.sprite.shape));
+}
+
+let easel = null; // where a figure is lit before it goes on the board
+
+// A figure as the director poses it. Returns its box on screen; `ghost` draws
+// only the faint copy seen through whatever covers it.
+function drawFigure(ctx, view, map, stage, id, sp, { legged = true, alpha = 1, ghost = false } = {}) {
+  const pose = stage.director.pose(id);
+  const w = (sp._dispW || sp.width) * UNIT_SCALE, h = (sp._dispH || sp.height) * UNIT_SCALE;
+  const s = view.s, foot = HH * 0.4;
+  const c = project(view, pose.x + 0.5, pose.y + 0.5, pose.z);
+  if (!ghost) {
+    const floor = Math.min(pose.z, groundZ(map, Math.round(pose.x), Math.round(pose.y)));
+    if (map.light && pose.fall < 0.4) castShadow(ctx, view, map, sp, pose.x + 0.5, pose.y + 0.5, floor, w, h, foot);
+    if (pose.fall < 1) drawFootShadow(ctx, view, project(view, pose.x + 0.5, pose.y + 0.5, floor), Math.min(17, w * 0.4));
+  }
+  const washes = ghost ? [] : washAt(map, pose.x + 0.5, pose.y + 0.5);
+  if (!washes.length && alpha === 1) drawRig(ctx, sp, c.x, c.y + foot * s, w * s, h * s, pose, legged);
+  else {
+    const half = Math.ceil((h * 1.25 + w * 0.5) * s * view.dpr), side = half * 2;
+    if (!easel || easel.width < side) easel = makeCanvas(side, side);
+    const ex = easel.getContext('2d');
+    ex.setTransform(1, 0, 0, 1, 0, 0);
+    ex.globalCompositeOperation = 'source-over';
+    ex.clearRect(0, 0, side, side);
+    ex.imageSmoothingEnabled = true;
+    ex.imageSmoothingQuality = 'high';
+    drawRig(ex, sp, half, half, w * s * view.dpr, h * s * view.dpr, pose, legged);
+    ex.globalCompositeOperation = 'source-atop';
+    for (const wash of washes) { ex.fillStyle = wash; ex.fillRect(0, 0, side, side); }
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(easel, 0, 0, side, side, c.x - half / view.dpr, c.y + foot * s - half / view.dpr, side / view.dpr, side / view.dpr);
+    ctx.globalAlpha = 1;
+  }
+  return { x: c.x - w * s / 2, y: c.y + (foot - h) * s, w: w * s, h: h * s, c, pose };
+}
+
+// Its entry in the list of things water mirrors.
+function mirrorOf(stage, id, sp, alpha) {
+  const { x, y, z } = stage.director.pose(id);
+  return { img: sp, x: x + 0.5, y: y + 0.5, z, w: (sp._dispW || sp.width) * UNIT_SCALE, h: (sp._dispH || sp.height) * UNIT_SCALE, foot: HH * 0.4, alpha };
+}
+
+// What floats in the air over a tile: particles and the pieces of broken things.
+function overTile(ctx, view, stage) {
+  return (x, y) => {
+    stage.debris.draw(ctx, view.s, (tx, ty, z) => project(view, tx + 0.5, ty + 0.5, z), x, y);
+    stage.parts.drawTile(ctx, x, y, view.s, (px, py, pz) => project(view, px, py, pz), makeCanvas);
+  };
+}
+
+function shakeCanvas(canvas, stage, view) {
+  const { x, y } = feel.shake ? stage.director.shake() : { x: 0, y: 0 };
+  canvas.style.transform = x || y ? `translate(${(x * view.s).toFixed(1)}px, ${(y * view.s).toFixed(1)}px)` : '';
+}
+
+// ---- keeping the picture moving ----
+const governor = new Governor();
+let frameRaf = null;
+let lastFrame = 0;
+
+function animate() {
+  if (frameRaf || !motionOn()) return;
+  frameRaf = requestAnimationFrame(() => {
+    frameRaf = null;
+    const fight = !!G.combat;
+    const canvas = fight ? CS && CS.canvas : $('#walk-canvas');
+    const stage = fight ? CS && CS.stage : G.walk && G.walk.stage;
+    if (!canvas || !canvas.isConnected || !stage) return;
+    const wait = stage.busy || cameraOf().busy || steered || (fight && popupsAlive()) ? 0 : document.querySelector('.overlay') ? 200 : governor.idleGap;
+    const now = performance.now();
+    if (now - lastFrame < Math.max(wait, governor.pace) - 5) animate();
+    else {
+      const timed = frames++ % (!governor.pace ? 45 : cameraOf().view.zooming ? 3 : 10) === 1; // keep a closer eye on slow machines
+      if (timed) finishPainting(canvas);
+      if (fight) render(true);
+      else renderWalk(true);
+      if (timed) {
+        const t = performance.now();
+        finishPainting(canvas);
+        governor.painted(performance.now() - t);
+      }
+    }
+  });
+}
+
+// ---- the camera ----
+let steered = false; // the player has just moved it
+
+function cameraOf() {
+  if (G.combat) return CS && (CS.cam || (CS.cam = new Camera('fight')));
+  return G.walk && (G.walk.cam || (G.walk.cam = new Camera('walk')));
+}
+
+function cameraMoved() {
+  if (CS && G.combat) { CS.hover = null; if (CS.mode === 'idle') CS.hoverPath = null; }
+  if (steered) return;
+  steered = true;
+  if (motionOn()) animate(); // the loop picks it up
+  else requestAnimationFrame(() => { if (!steered) return; if (G.combat) render(true); else renderWalk(true); });
+}
+
+// Wheel, drag, pinch and three small buttons, for a scene's canvas and all on it.
+function mountCamera(wrap, options) {
+  steer(wrap, { camera: cameraOf, moved: cameraMoved, ...options });
+  const bar = div('cam-buttons');
+  for (const [sign, label, id] of [['−', 'Zoom out', 'out'], ['⤢', 'Show the whole map', 'all'], ['+', 'Zoom in', 'in']]) {
+    const b = el('button', 'cam-btn');
+    b.textContent = sign;
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.addEventListener('click', (e) => { e.stopPropagation(); cameraKey(id); });
+    bar.appendChild(b);
+  }
+  wrap.appendChild(bar);
+}
+
+const CAMERA_KEYS = { '+': 'in', '=': 'in', '-': 'out', _: 'out', 0: 'all' };
+const PAN_KEYS = { arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1], arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0] };
+
+function cameraKey(id) {
+  const cam = cameraOf(), now = performance.now();
+  if (!cam) return;
+  if (id === 'all') cam.reset(now);
+  else if (cam.zoomBy(id === 'in' ? 1.35 : 1 / 1.35, now)) {
+    // no pointer to zoom towards: go for whoever is acting
+    const u = G.combat ? currentPlayerUnit() : G.walk;
+    if (u) { cam.touchedAt = -1e9; cam.show([{ x: u.x, y: u.y, z: 0 }], now, 0.45); }
+  }
+  cameraMoved();
+}
+
+// Keep the camera on whoever is acting. Enemies out of sight stay a secret.
+function followFight(cs, combat, map, now) {
+  const cam = cs.cam, spot = (p) => ({ x: p.x, y: p.y, z: groundZ(map, p.x, p.y) });
+  const seen = (u) => { const t = combat.grid[u.y] && combat.grid[u.y][u.x]; return !!t && !u.overboard && (u.team === 'player' || t.visible || combat.revealed); };
+  const u = Combat.currentUnit(combat);
+  const where = u && `${u.id},${u.x},${u.y}`;
+  const turned = u && cs.followed !== undefined && !String(cs.followed).startsWith(u.id + ',');
+  const act = (combat.acts || [])[(combat.acts || []).length - 1];
+  const struck = act && act.seq !== cs.actSeen && act;
+  if (where === cs.followed && !struck) return;
+  if (cs.followed === undefined || (turned && u.team === 'player')) cam.touchedAt = -1e9; // a new turn takes the view back
+  cs.followed = where;
+  if (act) cs.actSeen = act.seq;
+  if (!feel.follow) return;
+  const by = struck && combat.units.find(q => q.id === act.id);
+  if (by && seen(by)) {
+    const goal = act.x >= 0 && act.y >= 0 && act.x < combat.w && act.y < combat.h && map.sight(act.x, act.y) !== 'hidden' ? [spot(act)] : [];
+    cam.show([spot(by), ...goal], now, 0.15);
+  } else if (u && seen(u)) cam.show([spot(u)], now);
+}
+
+// Reading a pixel back makes the browser paint all it has put off. It is read
+// through a copy: canvases that are read directly lose the graphics card.
+let frames = 0;
+let probe = null;
+function finishPainting(canvas) {
+  try {
+    if (!probe) { probe = document.createElement('canvas'); probe.width = probe.height = 1; }
+    const cx = probe.getContext('2d', { willReadFrequently: true });
+    cx.drawImage(canvas, 0, 0, 1, 1, 0, 0, 1, 1);
+    cx.getImageData(0, 0, 1, 1);
+  } catch (e) { /* no canvas here */ }
+}
+
+// Bookkeeping at the end of every moving frame.
+function frameDone(started, stage) {
+  const now = performance.now();
+  const gap = now - lastFrame;
+  lastFrame = now;
+  governor.add(now - started, stage.busy ? gap : 1000);
+  stage.quality = governor.quality;
+  showStats(now, stage);
+  animate();
+}
+
+let statsAt = 0;
+let statsBlocks = 0;
+function showStats(now, stage) {
+  let box = document.getElementById('frame-stats');
+  if (!feel.stats) { if (box) box.remove(); return; }
+  if (now - statsAt < 300) return;
+  if (!box) { box = el('pre'); box.id = 'frame-stats'; document.body.appendChild(box); }
+  box.textContent = [
+    `draw    ${governor.avg.toFixed(1)} ms of ${governor.budget} ms budget`,
+    `rate    ${Math.round(1000 / governor.gap)} fps moving, ${Math.round(1000 / governor.idleGap)} idle`,
+    `quality ${['full', 'reduced', 'lowest'][governor.level]}`,
+    `blocks  ${stats.blocks - statsBlocks} repainted`,
+    `light   ${stats.lightTiles} tiles in ${stats.lightMs.toFixed(1)} ms (last bake)`,
+    `bits    ${stage.parts.list.length} particles, ${stage.debris.bits.length} debris`,
+    `art     ${Math.round(artBytes() / 1048576)} MB decoded`,
+  ].join('\n');
+  statsAt = now;
+  statsBlocks = stats.blocks;
+}
+
+onFeelChanged(() => {
+  if (!G || typeof document === 'undefined') return;
+  if (!feel.stats) { const box = document.getElementById('frame-stats'); if (box) box.remove(); }
+  if (G.combat && CS && CS.canvas.isConnected) { CS.stage = null; render(); }
+  else if (G.walk && $('#walk-canvas')) { G.walk.stage = null; renderWalk(); }
+});
 
 function drawFootShadow(ctx, view, c, w = 13) {
   ctx.fillStyle = 'rgba(8,6,16,0.35)';
@@ -1152,6 +1389,7 @@ function walkScene(kind) {
     }
   }
 
+  Audio.setSpace({ room: isoTheme('walk-' + kind).mood.room, locate: () => hear(0, 0, false, isoTheme('walk-' + kind).mood.room) });
   buildWalkDom(kind);
   renderWalk();
 }
@@ -1189,6 +1427,7 @@ function buildWalkDom(kind) {
   wrap.appendChild(canvas);
   const npcLayer = div('walk-npc-layer');
   wrap.appendChild(npcLayer);
+  mountCamera(wrap, { grab: () => {}, scrolls: true });
   root.appendChild(wrap);
 
   // hud prompt
@@ -1218,7 +1457,9 @@ function buildWalkDom(kind) {
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
-export function renderWalk() {
+// `tick` is set when only time has passed, so the DOM around it can stay.
+export function renderWalk(tick = false) {
+  const started = performance.now();
   const walk = G.walk;
   if (!walk) return;
   const canvas = $('#walk-canvas');
@@ -1232,7 +1473,35 @@ export function renderWalk() {
   const cw = Math.round(Math.min(room - 4, tall / viewRatio(map)));
   const ch = Math.round(cw * viewRatio(map));
   const dpr = sizeCanvas(canvas, ctx, cw, ch);
-  const view = walk.view = makeView(map, cw, ch, dpr);
+  const cam = cameraOf(), first = !cam.at;
+  if (first) cam.frame(map, cw, ch, dpr, started, false);
+  if (walk.followed !== `${walk.x},${walk.y}`) {
+    walk.followed = `${walk.x},${walk.y}`;
+    cam.touchedAt = -1e9; // walking takes the view back
+    if (feel.follow) cam.show([{ x: walk.x, y: walk.y, z: 0 }], started, 0.4);
+  }
+  steered = false;
+  const view = walk.view = cam.frame(map, cw, ch, dpr, started, motionOn() && !first);
+  canvas.parentElement.classList.toggle('close-up', cam.canPan);
+
+  const hero = G.meta && G.meta.hero;
+  const stage = motionOn() ? walk.stage || (walk.stage = new Stage()) : null;
+  const mirrors = [];
+  if (stage) {
+    if (richOn()) map.light = lightFor(map);
+    const cast = walk.npcs.filter(n => n.active && n.char).map(n => ({ id: n.uid, x: n.x, y: n.y, hp: 0 }));
+    if (hero) cast.push({ id: 'hero', x: walk.x, y: walk.y, hp: 0 });
+    stage.frame(started, map, cast, G.walkInstant ? 0 : WALK_STEP_MS, null);
+  }
+  const stand = (id, char, x, y) => {
+    const sp = drawUnitSprite({ char });
+    const at = stage ? stage.director.pose(id) : { tx: x, ty: y };
+    actors.push({ x: at.tx, y: at.ty, draw: (c) => {
+      if (stage) { drawFigure(ctx, view, map, stage, id, sp, { legged: hasLegs(char) }); return; }
+      drawFootShadow(ctx, view, c);
+      drawStanding(ctx, view, sp, c);
+    } });
+  };
 
   const decals = new Decals(map);
   const actors = [];
@@ -1240,17 +1509,20 @@ export function renderWalk() {
     if (!npc.active) continue;
     decals.ring(npc.x, npc.y, 'rgba(255,255,255,0.35)', 1.2, 0.12);
     if (!npc.char) continue; // the others are drawn by the DOM layer
-    actors.push({ x: npc.x, y: npc.y, draw: (c) => { drawFootShadow(ctx, view, c); drawStanding(ctx, view, drawUnitSprite({ char: npc.char }), c); } });
+    stand(npc.uid, npc.char, npc.x, npc.y);
   }
-  const hero = G.meta && G.meta.hero;
   if (hero) {
     decals.fill(walk.x, walk.y, 'rgba(255,232,60,0.22)');
     decals.ring(walk.x, walk.y, 'rgba(255,232,60,0.9)', 2);
-    actors.push({ x: walk.x, y: walk.y, draw: (c) => { drawFootShadow(ctx, view, c); drawStanding(ctx, view, drawUnitSprite({ char: hero }), c); } });
+    stand('hero', hero, walk.x, walk.y);
   }
-  drawScene(ctx, view, { map, decals, actors });
-  if (hero && isCovered(map, walk.x, walk.y)) drawStanding(ctx, view, drawUnitSprite({ char: hero }), tileCenter(view, map, walk.x, walk.y), 0.45);
-  syncNpcDom();
+  drawScene(ctx, view, { map, decals, actors, mirrors, over: stage && overTile(ctx, view, stage) });
+  if (hero && isCovered(map, walk.x, walk.y)) {
+    if (stage) drawFigure(ctx, view, map, stage, 'hero', drawUnitSprite({ char: hero }), { ghost: true, alpha: 0.45 });
+    else drawStanding(ctx, view, drawUnitSprite({ char: hero }), tileCenter(view, map, walk.x, walk.y), 0.45);
+  }
+  if (!tick || cam.moved) syncNpcDom();
+  if (stage) frameDone(started, stage);
 }
 
 function syncNpcDom() {
@@ -1263,8 +1535,9 @@ function syncNpcDom() {
     if (!npc) el.remove();
   }
   const near = npcNear(walk);
+  if (near) walk.lastNear = { npc: near, at: performance.now() };
   const map = walkMap(walk);
-  layer.style.setProperty('--iso', clamp(walk.view.s / 1.3, 0.5, 1).toFixed(2)); // badges shrink with the scene
+  layer.style.setProperty('--iso', clamp(walk.view.s / 1.3, 0.5, 2).toFixed(2)); // badges grow and shrink with the scene
   for (const npc of walk.npcs) {
     if (!npc.active) continue;
     let elNode = layer.querySelector(`[data-uid="${npc.uid}"]`);
@@ -1314,6 +1587,7 @@ function walkTick() {
   const step = w.autoPath.shift();
   if (step && isWalkable(w, step.x, step.y)) {
     w.x = step.x; w.y = step.y;
+    Audio.from(w);
     Audio.footstepWalk(w.mapId);
   }
   renderWalk();
@@ -1324,7 +1598,35 @@ function walkTick() {
     if (n && Math.max(Math.abs(n.x - w.x), Math.abs(n.y - w.y)) <= 1) openNpcDialog(n);
     return;
   }
-  w.autoTimer = setTimeout(walkTick, G.walkInstant ? 0 : 140);
+  w.autoTimer = setTimeout(walkTick, G.walkInstant ? 0 : WALK_STEP_MS);
+}
+
+// ---- walking with the keys ----
+// One step at a time, at walking pace. A key pressed during a step is kept and
+// taken next, so quick taps are never lost; a held key keeps walking.
+const WALK_STEP_MS = 140;
+const LEAVE_GRACE_MS = 220; // [E] still works this long after walking past someone
+
+function walkStep(dir) {
+  const w = G.walk;
+  Audio.from(w);
+  walkTryMove(w, dir[0], dir[1]);
+  renderWalk();
+  if (!motionOn() || G.walkInstant) return;
+  w.keyTimer = setTimeout(() => {
+    w.keyTimer = null;
+    if (G.walk !== w || G.combat || document.querySelector('.overlay')) { w.held = w.next = null; return; }
+    const next = w.next || (w.held && w.held.dir);
+    w.next = null;
+    if (next) walkStep(next);
+  }, WALK_STEP_MS);
+}
+
+function npcInReach() {
+  const w = G.walk;
+  const near = npcNear(w);
+  if (near || !motionOn() || !w.lastNear || performance.now() - w.lastNear.at > LEAVE_GRACE_MS) return near;
+  return w.lastNear.npc.active ? w.lastNear.npc : null;
 }
 
 function npcClick(npc) {
@@ -1611,6 +1913,7 @@ export function combatScreen() {
   const canvas = el('canvas');
   canvas.id = 'combat-canvas';
   wrap.appendChild(canvas);
+  mountCamera(wrap, { grab: () => { if (canvas._dropPress) canvas._dropPress(); if (CS) CS.early = null; } });
   root.appendChild(wrap);
   const hud = el('div');
   hud.className = 'combat-hud';
@@ -1630,8 +1933,22 @@ export function combatScreen() {
     radial: null,
   };
 
+  const { room } = isoTheme(G.combat.loc.id).mood;
+  Audio.setSpace({ room, locate: (p) => hearFrom(p, room) });
   buildHud(CS);
   setupTurn();
+}
+
+// A battlefield sound as the acting hero (or whoever still stands) hears it.
+function hearFrom(p, room) {
+  const combat = G.combat;
+  if (!combat || !CS || !CS.view) return hear(0, 0, false, room);
+  const ear = currentPlayerUnit() || combat.units.find(u => u.team === 'player' && !u.dead && u.hp > 0);
+  const at = project(CS.view, p.x + 0.5, p.y + 0.5);
+  const side = (at.x / CS.view.cw) * 2 - 1;
+  if (!ear) return hear(side, 0, false, room);
+  const dist = Math.max(Math.abs(ear.x - p.x), Math.abs(ear.y - p.y));
+  return hear(side, dist, dist > 1 && !Combat.hasLOS(combat, ear.x, ear.y, p.x, p.y), room);
 }
 
 function buildHud(cs) {
@@ -2017,10 +2334,12 @@ function positionRadial() {
   if (!CS.view) return;
   const { x: cx, y: footY } = tileCenter(CS.view, combatMap(combat), u.x, u.y);
   const cy = footY - 16 * CS.view.s; // around the body, not the feet
-  const btnSize = Math.max(46, Math.round(32 * CS.view.s));
+  const btnSize = clamp(Math.round(32 * CS.view.s), 46, 64);
   const R = btnSize * 1.45;
   const wrapW = wrap.clientWidth || CS.view.cw;
   const wrapH = wrap.clientHeight || CS.view.ch;
+  // looked away from the hero: a menu at the edge of the screen would mislead
+  radialEl.style.visibility = cx < -20 || cy < -20 || cx > wrapW + 20 || cy > wrapH + 20 ? 'hidden' : '';
   const ccx = Math.min(Math.max(cx, R + btnSize / 2 + 4), Math.max(R + btnSize / 2 + 4, wrapW - R - btnSize / 2 - 4));
   const ccy = Math.min(Math.max(cy, R + btnSize / 2 + 4), Math.max(R + btnSize / 2 + 4, wrapH - R - btnSize / 2 - 4));
   radialEl.style.left = ccx + 'px';
@@ -2826,6 +3145,7 @@ function combatEnded() {
   Actions.finishCombat(combat);
   render();
   const run = G.run;
+  const endPause = motionOn() ? 1300 : 700; // let the last blow land and the fallen fall
   if (combat.won) {
     run.floorsCleared++;
     const shards = Run.shardsForFloor(run.floorsCleared, G.meta);
@@ -2833,9 +3153,9 @@ function combatEnded() {
     G.meta.shards += shards;
     Run.persistSave(G.meta);
     run.runGold += combat.gold || 0;
-    setTimeout(() => victoryScreen(shards), 700);
+    setTimeout(() => victoryScreen(shards), endPause);
   } else {
-    setTimeout(() => defeatScreen(), 700);
+    setTimeout(() => defeatScreen(), endPause);
   }
 }
 
@@ -2891,7 +3211,8 @@ function combatTileAt(px, py) {
 }
 
 // ------- Canvas render -------
-function render() {
+function render(tick = false) {
+  const started = performance.now();
   const cs = CS;
   const combat = G.combat;
   if (!cs || !combat) return;
@@ -2901,7 +3222,11 @@ function render() {
   const ch = canvas.parentElement.clientHeight || 600;
   const dpr = sizeCanvas(canvas, ctx, cw, ch);
   const map = combatMap(combat);
-  const view = cs.view = makeView(map, cw, ch, dpr);
+  const cam = cameraOf(), first = !cam.at;
+  if (first) cam.frame(map, cw, ch, dpr, started, false);
+  followFight(cs, combat, map, started);
+  steered = false;
+  const view = cs.view = cam.frame(map, cw, ch, dpr, started, motionOn() && !first);
   const scale = view.s;
 
   // Ground highlights are gathered into `decals` and painted with the terrain;
@@ -2911,6 +3236,16 @@ function render() {
   const airs = [];
   const flames = new Set();
   for (const e of combat.effects || []) placeEffect(ctx, view, map, e, { decals, over, airs, flames });
+  const down = (u) => u.dead || (u.hp <= 0 && u.team === 'player');
+  const stage = motionOn() ? cs.stage || (cs.stage = new Stage()) : null;
+  if (stage) {
+    if (richOn()) map.light = lightFor(map, effectGlow(combat));
+    stage.frame(started, map, combat.units.filter(u => !u.overboard).map(u => (
+      { id: u.id, x: u.x, y: u.y, down: down(u), hp: u.hp, maxHp: u.maxHp, mine: u.team === 'player' })), G.combatInstant ? 0 : PLAYER_STEP_MS, combat);
+    shakeCanvas(canvas, stage, view);
+  }
+  // Someone struck down stays on their feet until the blow is seen to land.
+  const gone = (u) => u.dead && (!stage || stage.director.get(u.id).dead);
 
   const me = currentPlayerUnit();
   if (cs.reachable && cs.mode === 'idle' && me) {
@@ -2935,28 +3270,38 @@ function render() {
   });
   const bodies = [];
   const now = performance.now();
+  const mirrors = [];
   const actors = shown.map(u => {
-    if (cur && cur.id === u.id && !u.dead) {
+    if (cur && cur.id === u.id && !gone(u)) {
       decals.fill(u.x, u.y, 'rgba(255,232,60,0.25)');
       decals.ring(u.x, u.y, '#ffe83c', 2.4);
-    } else if (!u.dead) {
+    } else if (!gone(u)) {
       decals.ring(u.x, u.y, u.team === 'player' ? 'rgba(110,220,255,0.75)' : 'rgba(255,90,70,0.75)', 1.6, 0.14);
     }
-    if (u.dead) decals.fill(u.x, u.y, 'rgba(120,0,0,0.5)');
-    if (cs.flash[u.id] && now - cs.flash[u.id] < 350) decals.fill(u.x, u.y, 'rgba(255,40,40,0.6)');
+    if (gone(u)) decals.fill(u.x, u.y, 'rgba(120,0,0,0.5)');
+    if (!stage && cs.flash[u.id] && now - cs.flash[u.id] < 350) decals.fill(u.x, u.y, 'rgba(255,40,40,0.6)');
+    const sp = drawUnitSprite(u);
+    if (stage) {
+      const pose = stage.director.pose(u.id);
+      const alpha = Combat.isHiddenUnit(u) ? 0.55 : u.dead ? 1 - pose.fall * 0.45 : 1;
+      if (map.light) mirrors.push(mirrorOf(stage, u.id, sp, alpha * (1 - pose.fall)));
+      return { x: pose.tx, y: pose.ty, draw: () => {
+        const box = drawFigure(ctx, view, map, stage, u.id, sp, { legged: hasLegs(u.char), alpha });
+        bodies.push({ ...box, u, tx: u.x, ty: u.y, sp, gone: gone(u), hp: stage.hp.get(u.id) });
+      } };
+    }
     return { x: u.x, y: u.y, draw: (c) => {
-      const sp = drawUnitSprite(u);
       if (!u.dead) drawFootShadow(ctx, view, c, Math.min(17, (sp._dispW || sp.width) * 0.55));
       const box = drawStanding(ctx, view, sp, c, u.dead ? 0.5 : Combat.isHiddenUnit(u) ? 0.55 : 1);
-      bodies.push({ ...box, u, tx: u.x, ty: u.y, c, sp });
+      bodies.push({ ...box, u, tx: u.x, ty: u.y, c, sp, gone: u.dead, hp: u.hp });
     } };
   });
 
-  drawScene(ctx, view, { map, decals, actors, airs, flames });
+  drawScene(ctx, view, { map, decals, actors, airs, flames, mirrors, over: stage && overTile(ctx, view, stage) });
   cs.bodies = bodies.filter(b => !b.u.dead);
 
   // names, health and conditions stay readable whatever stands in front
-  for (const b of bodies) drawUnitLabels(ctx, view, map, b);
+  for (const b of bodies) drawUnitLabels(ctx, view, map, b, stage);
   drawObjectBars(ctx, view, map, combat);
   for (const fn of over) fn();
 
@@ -2970,10 +3315,21 @@ function render() {
   drawHoverInfo(ctx, combat, view, map);
 
   // keep the radial menu glued to the active unit
-  positionRadial();
+  if (!tick || cam.moved) positionRadial();
 
   // keep animating while popups are on screen
-  schedulePopupLoop();
+  if (stage) frameDone(started, stage);
+  else schedulePopupLoop();
+}
+
+// Light given off by conjured things, by tile key.
+function effectGlow(combat) {
+  const glow = new Map();
+  for (const e of combat.effects || []) {
+    const color = { wall_of_fire: [1, 0.5, 0.15], flaming_sphere: [1, 0.6, 0.25], moonbeam: [0.5, 0.6, 0.85], spirit_guardians: [0.55, 0.48, 0.25] }[e.type];
+    if (color) glow.set(e.y * combat.w + e.x, color);
+  }
+  return glow;
 }
 
 function drawBar(ctx, x, y, w, h, ratio, color) {
@@ -2983,10 +3339,10 @@ function drawBar(ctx, x, y, w, h, ratio, color) {
   ctx.fillRect(x, y, w * clamp(ratio, 0, 1), h);
 }
 
-function drawUnitLabels(ctx, view, map, b) {
+function drawUnitLabels(ctx, view, map, b, stage) {
   const { u, c, sp } = b;
   const s = view.s;
-  if (u.dead) {
+  if (b.gone) {
     ctx.font = `${Math.round(13 * s)}px Georgia`;
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ff5540';
@@ -2995,10 +3351,13 @@ function drawUnitLabels(ctx, view, map, b) {
     return;
   }
   // someone behind a wall or tree shows through as a faint copy
-  if (isCovered(map, u.x, u.y)) drawStanding(ctx, view, sp, c, 0.4);
+  if (isCovered(map, u.x, u.y)) {
+    if (stage) drawFigure(ctx, view, map, stage, u.id, sp, { legged: hasLegs(u.char), ghost: true, alpha: 0.4 });
+    else drawStanding(ctx, view, sp, c, 0.4);
+  }
   const w = 26 * s, h = Math.max(2.5, 3 * s);
   const x = c.x - w / 2, y = b.y - 6 * s;
-  const hp = u.hp / u.maxHp;
+  const hp = b.hp / u.maxHp;
   drawBar(ctx, x, y, w, h, hp, hp > 0.5 ? '#4ac24a' : hp > 0.25 ? '#e8c33c' : '#e84a3c');
   if (u.tempHp > 0) {
     ctx.fillStyle = '#5ab8e8';
@@ -3079,8 +3438,16 @@ function placeEffect(ctx, view, map, e, { decals, over, airs, flames }) {
     for (let y = e.y - r; y <= e.y + r; y++) {
       for (let x = e.x - r; x <= e.x + r; x++) {
         airs.push({ x, y, draw: (c) => {
-          ctx.fillStyle = look.mist;
-          ellipse(ctx, c.x, c.y - 12 * view.s, 25 * view.s, 19 * view.s);
+          const s = view.s, t = motionOn() ? performance.now() / 1400 : 0;
+          const cx = c.x + Math.sin(t + x * 1.9 + y) * 4 * s, cy = c.y - 12 * s, r = 30 * s;
+          // thick in the middle and gone at the rim, so puffs never show an edge
+          const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+          if (g && g.addColorStop) {
+            const thick = look.mist.replace(/[\d.]+\)$/, m => `${Math.min(1, parseFloat(m) * 1.7)})`);
+            g.addColorStop(0, thick); g.addColorStop(0.55, look.mist); g.addColorStop(1, look.mist.replace(/[\d.]+\)$/, '0)'));
+          }
+          ctx.fillStyle = g || look.mist;
+          ellipse(ctx, cx, cy, r, r * 0.8);
           ctx.fill();
         } });
       }
@@ -3909,7 +4276,7 @@ export const POPUP_STYLES = {
 function popupsAlive() {
   if (!G || !G.combat) return false;
   const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
-  const p = (G.combat.popups || []).some(p => now - p.born < p.dur);
+  const p = (G.combat.popups || []).some(p => now - p.born < p.dur + (p.delay || 0));
   const f = (G.combat.fx || []).some(f => now - f.born < f.dur);
   return p || f;
 }
@@ -4359,6 +4726,9 @@ export function handleCombatTileClick(tx, ty, button) {
               afterPlayerAction();
               const cur = currentPlayerUnit();
               if (cur && cur.hp > 0) openRadial('root');
+              const early = CS && CS.early;
+              if (CS) CS.early = null;
+              if (early && performance.now() - early.at < 350) handleCombatTileClick(early.x, early.y, 0);
             });
           }
         }
@@ -4377,6 +4747,7 @@ export function combatScreenInputs() {
     if (press.timer) { clearTimeout(press.timer); press.timer = null; }
     press.active = false;
   };
+  canvas._dropPress = clearPress;
 
   canvas.addEventListener('pointermove', (e) => handleCombatClick(canvas, e));
   canvas.addEventListener('pointerleave', () => {
@@ -4389,8 +4760,14 @@ export function combatScreenInputs() {
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
   canvas.addEventListener('pointerdown', (e) => {
-    if (!CS || !G.combat || G.combat.over) return;
-    if (CS.mode === 'moving') return;
+    if (!CS || !G.combat || G.combat.over || e.button === 1) return;
+    if (CS.mode === 'moving') {
+      // clicked a moment too early: remembered until the walk ends
+      const r = canvas.getBoundingClientRect();
+      const to = combatTileAt(e.clientX - r.left, e.clientY - r.top);
+      if (to && e.button === 0) CS.early = { ...to, at: performance.now() };
+      return;
+    }
     if (e.button === 2) {
       // right-click cancels the current targeting mode
       e.preventDefault();
@@ -4457,6 +4834,13 @@ if (typeof window !== 'undefined') {
     } catch (e) { /* noop */ }
   });
 
+  const letGo = (e) => {
+    const w = G && G.walk;
+    if (w && w.held && (!e.key || w.held.key === e.key.toLowerCase())) w.held = null;
+  };
+  window.addEventListener('keyup', letGo);
+  window.addEventListener('blur', letGo);
+
   window.addEventListener('keydown', (e) => {
     if (e.target.tagName === 'INPUT') return;
     // debug console: Tab toggles it (only when unlocked & in a run)
@@ -4483,6 +4867,17 @@ if (typeof window !== 'undefined') {
       inspect.remove();
       return;
     }
+    // camera: + − 0 everywhere, arrows / WASD in a fight (elsewhere they walk)
+    if (G && (G.walk || G.combat) && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector('.overlay') && document.querySelector('.cam-buttons')) {
+      if (CAMERA_KEYS[e.key]) { e.preventDefault(); cameraKey(CAMERA_KEYS[e.key]); return; }
+      const pan = G.combat && PAN_KEYS[e.key.toLowerCase()];
+      if (pan) {
+        e.preventDefault();
+        cameraOf().slide(pan[0] * 90, pan[1] * 90, performance.now());
+        cameraMoved();
+        return;
+      }
+    }
     // walkable scenes: WASD/arrows move, E interacts
     if (G && G.walk && !G.combat && !document.querySelector('.overlay')) {
       const dirMap = {
@@ -4494,13 +4889,17 @@ if (typeof window !== 'undefined') {
       if (dir) {
         e.preventDefault();
         cancelAutoWalk();
-        walkTryMove(G.walk, dir[0], dir[1]);
-        renderWalk();
+        if (motionOn()) {
+          if (e.repeat) return; // walkStep keeps going by itself
+          G.walk.held = { key: e.key.toLowerCase(), dir };
+          if (G.walk.keyTimer) { G.walk.next = dir; return; }
+        }
+        walkStep(dir);
         return;
       }
       if (e.key === 'e' || e.key === 'E' || e.key === 'Enter') {
         e.preventDefault();
-        const n = npcNear(G.walk);
+        const n = npcInReach();
         if (n) npcClick(n);
         return;
       }

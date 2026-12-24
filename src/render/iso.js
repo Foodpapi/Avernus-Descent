@@ -10,6 +10,7 @@ import { FACE, FACES, PROPS } from './isoart.js';
 import { getCached, loadAsset } from './assets.js';
 import { makeCanvas, objectSprite } from './sprites.js';
 import { COMMON_PROPS } from '../data/isothemes.js';
+import { LightMap, RES, PATCH, SUN } from './light.js';
 
 export const HW = 22;      // half a tile's width on screen
 export const HH = 15;      // half its height: the camera looks down at ~45°
@@ -21,6 +22,7 @@ const BASE_Z = -1.3;       // how far the whole map drops below ground
 const COURSE_Z = 1.45;     // height of one square face
 const PROP_SCALE = 0.37;   // props.png px → design px: a house fills one tile
 const HEADROOM = 26;
+const OVERHANG = 150;      // how far anything reaches from the tile it stands on
 
 const TILES_PNG = 'iso/tiles.png', PROPS_PNG = 'iso/props.png';
 const PROP_SIZE = { house: 1.12, house_purple: 1.12, tree: 1.35, tree_blue: 1.4, tree_orange: 1.35, table: 1.25, barrel: 0.85, bush: 1.35, tree_small: 1.4, brazier: 1.3, logs: 1.25, stump: 1.15, firepit: 1.15 };
@@ -35,27 +37,40 @@ const PROP_SIZE = { house: 1.12, house_purple: 1.12, tree: 1.35, tree_blue: 1.4,
  * @property {object} loc                 location ({ground})
  * @property {object} theme               from data/isothemes.js
  * @property {(x:number,y:number)=>('hidden'|'dim'|'clear')} sight
+ * @property {?LightMap} [light]  baked light, when the scene is lit (see lightFor)
  * @property {Map<number,number>} [raised] extra block height by tile key (conjured walls)
  */
 
+/** The space a map takes up, in design px from the corner of tile 0,0. */
+export function boardBounds(map) {
+  return { left: -map.h * HW - 8, right: map.w * HW + 8, top: -(WALL_Z * LEVEL + HEADROOM), bottom: (map.w + map.h) * HH - BASE_Z * LEVEL + 8 };
+}
+
+// Scale at which the whole map just fits the canvas.
+export function fitScale(map, cw, ch, maxScale = 3) {
+  const b = boardBounds(map);
+  return Math.min(cw / (b.right - b.left), ch / (b.bottom - b.top), maxScale);
+}
+
+// The view of the whole map. Closer ones come from camera.js.
 export function makeView(map, cw, ch, dpr = 1, maxScale = 3) {
-  const w = (map.w + map.h) * HW + 16;
-  const h = (map.w + map.h) * HH + WALL_Z * LEVEL + HEADROOM - BASE_Z * LEVEL + 8;
-  const s = Math.min(cw / w, ch / h, maxScale);
-  return {
-    s, cw, ch, dpr,
-    ox: cw / 2 + ((map.h - map.w) * HW * s) / 2,
-    oy: (ch - h * s) / 2 + (WALL_Z * LEVEL + HEADROOM) * s,
-  };
+  const b = boardBounds(map), s = fitScale(map, cw, ch, maxScale);
+  return { s, cw, ch, dpr, ox: cw / 2 - (b.left + b.right) / 2 * s, oy: ch / 2 - (b.top + b.bottom) / 2 * s };
 }
 
 // Height ÷ width of the map in this view: lets a scene size its canvas.
 export function viewRatio(map) {
-  return ((map.w + map.h) * HH + WALL_Z * LEVEL + HEADROOM - BASE_Z * LEVEL + 8) / ((map.w + map.h) * HW + 16);
+  const b = boardBounds(map);
+  return (b.bottom - b.top) / (b.right - b.left);
+}
+
+export function boardPoint(x, y, z = 0) {
+  return { x: (x - y) * HW, y: (x + y) * HH - z * LEVEL };
 }
 
 export function project(view, x, y, z = 0) {
-  return { x: view.ox + (x - y) * HW * view.s, y: view.oy + ((x + y) * HH - z * LEVEL) * view.s };
+  const p = boardPoint(x, y, z);
+  return { x: view.ox + p.x * view.s, y: view.oy + p.y * view.s };
 }
 
 // Height of what you would stand on. Unseen tiles give nothing away.
@@ -282,6 +297,8 @@ function drawBlock(ctx, view, map, x, y) {
     ctx.fillStyle = t.ground || '#444'; ctx.fill();
   }
   hazardTop(ctx, view, map, t, x, y, z, n, u, v);
+  if (map.light && t.hazard === 'water') mirrorBanks(ctx, view, map, x, y, z);
+  if (map.light) paintLight(ctx, view, map, x, y, z, n, u, v);
   if (wall) return;
 
   // Raised ground catches more light, one step per level.
@@ -290,7 +307,8 @@ function drawBlock(ctx, view, map, x, y) {
     ctx.fillStyle = `rgba(255,250,225,${0.07 * z})`; ctx.fill();
   }
   // Shade falls along the foot of anything higher behind.
-  for (const [bx, by, p, q, inward] of [[x - 1, y, n, w, u], [x, y - 1, n, e, v]]) {
+  // (The light map does this, and better, when the scene is lit.)
+  for (const [bx, by, p, q, inward] of map.light ? [] : [[x - 1, y, n, w, u], [x, y - 1, n, e, v]]) {
     const rise = Math.min(2, blockZ(map, bx, by) - z);
     if (rise < 0.35) continue;
     const f = 0.16 + rise * 0.12;
@@ -328,18 +346,16 @@ function drawVeil(ctx, view, map, x, y, z) {
 
 // Warping textures onto block faces is slow, and a battlefield has hundreds,
 // so each finished block is kept as a bitmap until something about it changes.
-const blockCache = new WeakMap(); // grid → {view, tiles: Map<key, {sig, img, x, y, w, h}>}
-
-function stampBlock(ctx, view, map, x, y, z) {
-  const viewSig = [view.s, view.ox, view.oy, view.dpr, map.theme.side, map.theme.wall.side].join();
-  let store = blockCache.get(map.grid);
-  if (!store || store.view !== viewSig) blockCache.set(map.grid, store = { view: viewSig, tiles: new Map() });
-  const k = y * map.w + x, t = map.grid[y][x];
+// Bitmaps are made in a view of their own whose origin is the board's, so moving
+// the camera leaves them valid; only a new scale makes them anew.
+function blockImage(tiles, view, map, x, y, z) {
+  const k = y * map.w + x, t = map.grid[y][x], theme = map.theme;
   const zl = blockZ(map, x, y + 1), zr = blockZ(map, x + 1, y);
   const art = [TILES_PNG, `tiles/hazard_${t.obstacle === 'rift' ? 'lava' : t.hazard}.png`].map(p => (getCached(p) ? 1 : 0));
-  const sig = [t.ground, t.obstacle, t.hazard, map.sight(x, y), z, zl, zr, blockZ(map, x - 1, y), blockZ(map, x, y - 1), art].join('|');
-  let b = store.tiles.get(k);
+  const sig = [theme.side, theme.wall.side, t.ground, t.obstacle, t.hazard, map.sight(x, y), z, zl, zr, blockZ(map, x - 1, y), blockZ(map, x, y - 1), art, map.light ? map.light.version[k] : ''].join('|');
+  let b = tiles.get(k);
   if (!b || b.sig !== sig) {
+    stats.blocks++;
     // whole device pixels, so the copy lands exactly where it was drawn
     const d = view.dpr, c = project(view, x + 0.5, y + 0.5, z);
     const px = Math.floor((c.x - HW * view.s) * d) - 3, py = Math.floor((c.y - HH * view.s) * d) - 3;
@@ -355,14 +371,144 @@ function stampBlock(ctx, view, map, x, y, z) {
     drawBlock(cx, view, map, x, y);
     if (map.sight(x, y) === 'dim') drawVeil(cx, view, map, x, y, z);
     b = { sig, img, x: px / d, y: py / d, w: w / d, h: h / d };
-    store.tiles.set(k, b);
+    tiles.set(k, b);
   }
-  ctx.drawImage(b.img, b.x, b.y, b.w, b.h);
+  return b;
+}
+
+// Copy a block to where the camera sees it. `k` is the camera's scale over the
+// one the bitmap was made at; at 1 its pixels are copied as they are.
+function stamp(ctx, b, ox = 0, oy = 0, k = 1) {
+  ctx.imageSmoothingEnabled = k !== 1;
+  ctx.imageSmoothingQuality = 'low';
+  ctx.drawImage(b.img, ox + b.x * k, oy + b.y * k, b.w * k, b.h * k);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+}
+
+// The bare board, as one picture. Painting two hundred blocks takes long
+// without a graphics card; painting one picture does not. Close up it holds
+// what is on screen and some way around it, so panning seldom repaints it.
+//
+// After a zoom the pictures at hand are stretched, and sharp ones made a few
+// blocks a frame until they can take over. The picture of the whole map is
+// kept for good, so there is always something to show.
+const grounds = new WeakMap(); // grid → {now, next, whole}, each a ground
+const SPARE = 0.3;  // of the screen, painted around it on each side
+const TIGHT = 0.1;  // with less than this left, a new picture is begun
+const BATCH = 10;   // blocks made per frame meanwhile
+
+// Is what is on screen, and `spare` of a screen around it, in this picture?
+function covers(g, view, spare = 0) {
+  const k = g.scale / view.s, { board } = g;
+  const x = -view.ox * k, y = -view.oy * k, w = view.cw * k, h = view.ch * k;
+  return g.dpr === view.dpr && g.x <= Math.max(x - w * spare, board.x) && g.y <= Math.max(y - h * spare, board.y) &&
+    g.x + g.w >= Math.min(x + w * (1 + spare), board.x + board.w) && g.y + g.h >= Math.min(y + h * (1 + spare), board.y + board.h);
+}
+
+// An empty picture for this view. `tiles` are the blocks known at its scale.
+function planGround(view, map, tiles) {
+  const { s, dpr, cw, ch } = view, b = boardBounds(map);
+  const board = { x: b.left * s, y: b.top * s, w: (b.right - b.left) * s, h: (b.bottom - b.top) * s };
+  const x0 = Math.floor(Math.max(board.x, -view.ox - cw * SPARE) * dpr), y0 = Math.floor(Math.max(board.y, -view.oy - ch * SPARE) * dpr);
+  const x1 = Math.ceil(Math.min(board.x + board.w, -view.ox + cw * (1 + SPARE)) * dpr), y1 = Math.ceil(Math.min(board.y + board.h, -view.oy + ch * (1 + SPARE)) * dpr);
+  const w = Math.max(1, x1 - x0), h = Math.max(1, y1 - y0);
+  return {
+    scale: s, dpr, board, tiles, x: x0 / dpr, y: y0 / dpr, w: w / dpr, h: h / dpr, img: null, pw: w, ph: h, blocks: [], marked: null,
+    own: { s, ox: 0, oy: 0, dpr, cw, ch }, // the view its blocks are made in: the board's origin at 0,0
+  };
+}
+
+// Bring a picture up to date. With a `limit` it may stop early, returning false.
+function fillGround(g, map, limit = Infinity) {
+  const { own, scale: s, tiles } = g, stopAt = stats.blocks + limit;
+  const blocks = [];
+  for (let y = 0; y < map.h; y++) {
+    for (let x = 0; x < map.w; x++) {
+      const z = blockZ(map, x, y), c = project(own, x + 0.5, y + 0.5, z);
+      const out = c.x + HW * s < g.x || c.x - HW * s > g.x + g.w || c.y - HH * s > g.y + g.h || c.y + (HH + 5 * LEVEL) * s < g.y;
+      if (!out && stats.blocks >= stopAt) return false;
+      blocks.push(out ? null : blockImage(tiles, own, map, x, y, z));
+    }
+  }
+  g.fresh = !!g.img && blocks.every((b, k) => b === g.blocks[k]);
+  if (g.fresh) return true;
+  g.blocks = blocks;
+  if (!g.img) g.img = makeCanvas(g.pw, g.ph);
+  stats.grounds++;
+  const cx = g.img.getContext('2d');
+  cx.setTransform(1, 0, 0, 1, 0, 0);
+  cx.clearRect(0, 0, g.pw, g.ph);
+  cx.setTransform(g.dpr, 0, 0, g.dpr, -g.x * g.dpr, -g.y * g.dpr);
+  for (let e = 0; e <= map.w + map.h - 2; e++) {
+    for (let x = Math.min(e, map.w - 1); x >= Math.max(0, e - map.h + 1); x--) {
+      const block = blocks[(e - x) * map.w + x];
+      if (block) stamp(cx, block);
+    }
+  }
+  return true;
+}
+
+function groundFor(view, map) {
+  let set = grounds.get(map.grid);
+  if (!set) grounds.set(map.grid, set = { now: null, next: null, whole: null });
+  const sharp = (g, spare) => !!g && g.scale === view.s && covers(g, view, spare);
+  const plan = () => {
+    const kin = [set.now, set.whole].find(g => g && g.scale === view.s && g.dpr === view.dpr);
+    return planGround(view, map, kin ? kin.tiles : new Map());
+  };
+  if (view.gradual) {
+    if (sharp(set.now, TIGHT)) set.next = null;
+    else if (!view.zooming) {
+      if (!sharp(set.next, TIGHT)) set.next = plan();
+      if (fillGround(set.next, map, BATCH)) { set.now = set.next; set.next = null; }
+    }
+  }
+  let g = sharp(set.now) ? set.now : view.gradual && [set.now, set.whole].find(q => q && covers(q, view));
+  if (!g) { g = set.now = plan(); set.next = null; }
+  fillGround(g, map);
+  if (g.scale === view.s && g.w >= g.board.w && g.h >= g.board.h) set.whole = g;
+  return g;
+}
+
+// Does this block rise in front of a tile for which `matters` holds?
+function standsBefore(map, x, y, matters) {
+  const z = blockZ(map, x, y);
+  for (let dy = -3; dy <= 1; dy++) for (let dx = -3; dx <= 1; dx++) {
+    if (dx + dy <= 0 && (dx || dy) && matters(x + dx, y + dy) && z > blockZ(map, x + dx, y + dy) + 0.01) return true;
+  }
+  return false;
+}
+
+// The board with its coloured tiles, kept until either changes.
+function markedGround(g, map, decals) {
+  if (!decals || !decals.by.size) return g.img;
+  const sig = JSON.stringify([...decals.by]);
+  if (g.fresh && g.marked && g.marked.sig === sig) return g.marked.img;
+  const old = g.marked && g.marked.img;
+  const img = old && old.width === g.img.width && old.height === g.img.height ? old : makeCanvas(g.img.width, g.img.height);
+  g.marked = { img, sig };
+  const cx = img.getContext('2d'), own = { s: g.scale, ox: 0, oy: 0, dpr: g.dpr };
+  cx.setTransform(1, 0, 0, 1, 0, 0);
+  cx.clearRect(0, 0, img.width, img.height);
+  cx.drawImage(g.img, 0, 0);
+  cx.setTransform(g.dpr, 0, 0, g.dpr, -g.x * g.dpr, -g.y * g.dpr);
+  const marked = (x, y) => x >= 0 && y >= 0 && x < map.w && decals.by.has(y * map.w + x);
+  for (let e = 0; e <= map.w + map.h - 2; e++) {
+    for (let x = Math.min(e, map.w - 1); x >= Math.max(0, e - map.h + 1); x--) {
+      const y = e - x, k = y * map.w + x;
+      if (!g.blocks[k]) continue;
+      if (standsBefore(map, x, y, marked)) stamp(cx, g.blocks[k]); // it covers the colour behind it
+      if (decals.by.has(k)) drawDecals(cx, own, x, y, blockZ(map, x, y), decals.by.get(k));
+    }
+  }
+  return img;
 }
 
 // ---------------------------------------------------------------- standing things
 
 const spriteCache = new Map();
+const tints = new WeakMap(); // sprite → Map<colour, tinted copy>
 
 // Darkened copy of a sprite, for things remembered but out of sight.
 function dimmed(src) {
@@ -376,6 +522,37 @@ function dimmed(src) {
   cx.fillRect(0, 0, w, h);
   spriteCache.set(src, c);
   return c;
+}
+
+// Copy of a sprite washed with a colour.
+function tinted(src, color) {
+  let by = tints.get(src);
+  if (!by) tints.set(src, by = new Map());
+  let c = by.get(color);
+  if (!c) {
+    c = makeCanvas(src.width, src.height);
+    const cx = c.getContext('2d');
+    cx.drawImage(src, 0, 0, src.width, src.height);
+    cx.globalCompositeOperation = 'source-atop';
+    cx.fillStyle = color;
+    cx.fillRect(0, 0, src.width, src.height);
+    by.set(color, c);
+  }
+  return c;
+}
+
+/**
+ * What light does to something standing at (x, y): colours to wash it with.
+ * Steps are coarse so that tinted copies can be reused.
+ */
+export function washAt(map, x, y) {
+  if (!map.light) return [];
+  const l = map.light.sample(x, y), out = [];
+  const dark = Math.round((1 - l.sun * 0.75 - l.sky * 0.25) * map.theme.mood.shade * 8) / 8;
+  if (dark > 0.05) out.push(`rgba(12,10,44,${dark})`);
+  const top = Math.max(...l.glow), a = Math.round(Math.min(0.24, top * 0.3) * 16) / 16;
+  if (a > 0.05) out.push(`rgba(${l.glow.map(v => Math.round(v / top * 5) * 51).join()},${a})`);
+  return out;
 }
 
 function propSprite(name) {
@@ -410,8 +587,161 @@ function drawObstacle(ctx, view, map, x, y, z) {
   const foot = Math.min(HH * 0.92, sp._dispW * 0.33) * s;
   ctx.fillStyle = 'rgba(10,8,20,0.28)';
   ellipse(ctx, c.x, c.y + foot * 0.25, w * 0.5, w * 0.32); ctx.fill();
-  const img = map.sight(x, y) === 'dim' ? dimmed(sp) : sp;
+  let img = map.sight(x, y) === 'dim' ? dimmed(sp) : sp;
+  if (img === sp) for (const wash of washAt(map, x + 0.5, y + 0.5)) img = tinted(img, wash);
   ctx.drawImage(img, c.x - w / 2, c.y + foot - h, w, h);
+}
+
+// ---------------------------------------------------------------- light and water
+
+export const stats = { blocks: 0, grounds: 0, lightMs: 0, lightTiles: 0 }; // for the profiler
+
+const lights = new WeakMap(); // grid → LightMap
+const GLOW = { lava: [1, 0.4, 0.12], fire: [1, 0.52, 0.18] };
+const GLOWING = { rift: [0.9, 0.25, 0.08], brazier: [1, 0.62, 0.26], hearth: [1, 0.55, 0.2], campfire: [1, 0.55, 0.2], mushroom: [0.2, 0.42, 0.62], stone_circle: [0.2, 0.17, 0.4] };
+
+/**
+ * The light map of a map, brought up to date.
+ * @param {Map<number, number[]>} [extra]  glow of conjured things, by tile key
+ */
+export function lightFor(map, extra) {
+  let light = lights.get(map.grid);
+  if (!light) lights.set(map.grid, light = new LightMap(map.w, map.h));
+  const n = light.update((x, y) => {
+    const t = map.grid[y][x], seen = map.sight(x, y) !== 'hidden';
+    const sp = seen && t.obstacle && !FLAT.has(t.obstacle) ? obstacleSprite(map, t.obstacle) : null;
+    const glow = (extra && extra.get(y * map.w + x)) || GLOWING[t.obstacle] || GLOW[t.hazard];
+    return {
+      z: blockZ(map, x, y),
+      top: sp ? Math.round(sp._dispH / LEVEL * 8) / 10 : 0,
+      radius: sp ? Math.min(0.46, sp._dispW / HW / 5) : 0,
+      glow: seen && glow ? glow : null,
+      albedo: t.ground,
+    };
+  });
+  if (n) { stats.lightMs = light.lastMs; stats.lightTiles = n; }
+  return light;
+}
+
+let patchCanvas = null;
+
+// Lay a block's light patch over its top, and glow on the faces below it.
+function paintLight(ctx, view, map, x, y, z, corner, u, v) {
+  const p = map.light.patches[y * map.w + x];
+  if (!p || !ctx.createImageData) return;
+  if (!patchCanvas) patchCanvas = makeCanvas(PATCH, PATCH);
+  const pc = patchCanvas.getContext('2d');
+  const lay = (mode, value) => {
+    const im = pc.createImageData(PATCH, PATCH);
+    let any = false;
+    for (let i = 0; i < PATCH * PATCH; i++) {
+      const c = value(i);
+      for (let n = 0; n < 3; n++) { im.data[i * 4 + n] = c[n] * 255; if (c[n] > 0.02) any = true; }
+      im.data[i * 4 + 3] = 255;
+    }
+    if (!any) return;
+    pc.putImageData(im, 0, 0);
+    ctx.save();
+    diamond(ctx, view, x, y, z, -0.012);
+    ctx.clip();
+    ctx.globalCompositeOperation = mode;
+    ctx.transform(u.x / RES, u.y / RES, v.x / RES, v.y / RES, corner.x, corner.y);
+    ctx.drawImage(patchCanvas, -1, -1, PATCH, PATCH);
+    ctx.restore();
+  };
+  const shade = map.theme.mood.shade;
+  lay('multiply', (i) => {
+    const m = (1 - shade * (1 - p.sun[i])) * (0.5 + 0.5 * p.sky[i]);
+    return [m * (1 - 0.12 * (1 - p.sun[i])), m * (1 - 0.06 * (1 - p.sun[i])), Math.min(1, m * (1 + 0.1 * (1 - p.sun[i])))];
+  });
+  lay('screen', i => [0, 1, 2].map(n => Math.min(0.5, p.glow[i * 3 + n] * 0.42)));
+
+  // faces catch the glow of whatever burns at their foot
+  for (const [ax, ay, bx, by, nz, fx, fy] of [
+    [x, y + 1, x + 1, y + 1, blockZ(map, x, y + 1), x + 0.5, y + 1.1],
+    [x + 1, y + 1, x + 1, y, blockZ(map, x + 1, y), x + 1.1, y + 0.5]]) {
+    if (z - nz < 0.3 || fx >= map.w || fy >= map.h) continue;
+    const g = map.light.glowAt(fx, fy, nz + 0.4), top = Math.max(...g);
+    if (top < 0.05) continue;
+    const a = project(view, ax, ay, z), b = project(view, bx, by, z), drop = (z - nz) * LEVEL * view.s;
+    const rgb = g.map(q => Math.round(q / top * 255)).join();
+    const grad = ctx.createLinearGradient(0, Math.min(a.y, b.y), 0, Math.max(a.y, b.y) + drop);
+    grad.addColorStop(0, `rgba(${rgb},0)`); grad.addColorStop(1, `rgba(${rgb},${Math.min(0.45, top * 0.5)})`);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(b.x, b.y + drop); ctx.lineTo(a.x, a.y + drop); ctx.fill();
+    ctx.restore();
+  }
+}
+
+// The banks behind a water tile, upside down in it.
+function mirrorBanks(ctx, view, map, x, y, z) {
+  const n = project(view, x, y, z), e = project(view, x + 1, y, z), w = project(view, x, y + 1, z);
+  ctx.save();
+  diamond(ctx, view, x, y, z); ctx.clip();
+  ctx.globalAlpha = 0.45;
+  for (const [bx, by, a, b, lit] of [[x - 1, y, w, n, '_r'], [x, y - 1, n, e, '_l']]) {
+    const t = map.grid[by] && map.grid[by][bx];
+    const rise = blockZ(map, bx, by) - z;
+    if (!t || rise < 0.2 || map.sight(bx, by) === 'hidden') continue;
+    const h = Math.min(rise, COURSE_Z) * LEVEL * view.s;
+    face(ctx, (t.obstacle === 'wall' ? map.theme.wall.side : map.theme.side) + lit, { x: a.x, y: a.y + h }, { x: b.x - a.x, y: b.y - a.y }, { x: 0, y: -h }, 0, Math.max(1, FACE * Math.min(1, rise / COURSE_Z)));
+  }
+  ctx.restore();
+}
+
+// Everything standing near the water, mirrored in this one tile of it.
+function drawReflections(ctx, view, map, x, y, z, things) {
+  const now = performance.now(), s = view.s;
+  ctx.save();
+  diamond(ctx, view, x, y, z); ctx.clip();
+  for (const r of things) {
+    const dx = x + 0.5 - r.x, dy = y + 0.5 - r.y;
+    if (dx < -0.7 || dy < -0.7 || dx > 3.2 || dy > 3.2) continue;
+    const f = project(view, r.x, r.y, 2 * z - r.z);
+    ctx.save();
+    ctx.globalAlpha = 0.42 * (r.alpha || 1);
+    ctx.translate(f.x, f.y + r.foot * s);
+    ctx.transform(1, 0, Math.sin(now / 700 + x + y) * 0.05, -1, 0, 0); // ripples lean it to and fro
+    ctx.drawImage(r.img, -r.w * s / 2, -r.h * s, r.w * s, r.h * s);
+    ctx.restore();
+  }
+  ctx.strokeStyle = 'rgba(235,250,255,0.35)';
+  ctx.lineWidth = Math.max(0.8, 0.8 * s);
+  for (let i = 0; i < 2; i++) {
+    const t = (now / 2600 + i * 0.5 + (x * 7 + y * 3) * 0.13) % 1;
+    const c = project(view, x + 0.25 + i * 0.45, y + 0.2 + t * 0.6, z), l = 5 * s * Math.sin(Math.PI * t);
+    ctx.globalAlpha = Math.sin(Math.PI * t);
+    ctx.beginPath(); ctx.moveTo(c.x - l, c.y); ctx.lineTo(c.x + l, c.y); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * Shadow of something standing at (x, y, z), thrown along the ground away from
+ * the sun. `w`×`h` and `foot` in design px.
+ */
+export function castShadow(ctx, view, map, img, x, y, z, w, h, foot) {
+  const strength = map.light.sample(x, y).sun * map.theme.mood.shade;
+  if (strength < 0.04) return;
+  const c = project(view, x, y, z), s = view.s;
+  // screen shift per px of height: one level up is LEVEL px, and throws the
+  // shadow 1/slope tiles
+  const gx = -SUN.x / SUN.slope, gy = -SUN.y / SUN.slope;
+  ctx.save();
+  ctx.globalAlpha = Math.min(0.5, strength * 1.15);
+  ctx.translate(c.x, c.y + foot * 0.6 * s);
+  ctx.transform(1, 0, -(gx - gy) * HW / LEVEL, -(gx + gy) * HH / LEVEL, 0, 0);
+  ctx.drawImage(tinted(img, 'rgb(14,10,34)'), -w * s / 2, -h * s, w * s, h * s);
+  ctx.restore();
+}
+
+/** Picture and size of the scenery on a tile, for breaking it. */
+export function scenerySprite(map, id) {
+  if (!id || FLAT.has(id)) return null;
+  const sp = obstacleSprite(map, id);
+  return sp && { img: sp, w: sp._dispW, h: sp._dispH, foot: Math.min(HH * 0.92, sp._dispW * 0.33) };
 }
 
 // Little flames, for burning ground and conjured walls of fire.
@@ -443,6 +773,8 @@ function drawFlames(ctx, view, x, y, z, tall) {
  * @param {Array<{x:number,y:number,draw:(c:{x:number,y:number},z:number)=>void}>} [scene.actors]
  *   things standing on a tile; `draw` gets the tile's centre on screen
  * @param {Array<{x:number,y:number,draw:Function}>} [scene.airs]  mist and the like, over the tile's actor
+ * @param {Array<object>} [scene.mirrors]  what water reflects: {img, x, y, z, w, h, foot, alpha}
+ * @param {(x:number,y:number)=>void} [scene.over]  drawn last on each tile
  * @param {Set<number>} [scene.flames]  tile keys holding a wall of fire
  */
 export function drawScene(ctx, view, scene) {
@@ -451,6 +783,11 @@ export function drawScene(ctx, view, scene) {
   if (sky && sky.addColorStop) { sky.addColorStop(0, map.theme.sky[0]); sky.addColorStop(1, map.theme.sky[1]); }
   ctx.fillStyle = sky || map.theme.sky[1];
   ctx.fillRect(0, 0, view.cw, view.ch);
+  const ground = groundFor(view, map), blocks = ground.blocks, stretch = view.s / ground.scale;
+  const { ox, oy } = view;
+  ctx.imageSmoothingEnabled = stretch !== 1;
+  ctx.imageSmoothingQuality = 'low';
+  ctx.drawImage(markedGround(ground, map, decals), ox + ground.x * stretch, oy + ground.y * stretch, ground.w * stretch, ground.h * stretch);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
@@ -464,23 +801,43 @@ export function drawScene(ctx, view, scene) {
     return by;
   };
   const actors = group(scene.actors), airs = group(scene.airs);
+  let mirrors = null;
+  if (map.light && map.grid.some(row => row.some(t => t.hazard === 'water'))) {
+    mirrors = [...(scene.mirrors || [])];
+    map.grid.forEach((row, y) => row.forEach((t, x) => {
+      const sp = t.obstacle && map.sight(x, y) === 'clear' && scenerySprite(map, t.obstacle);
+      if (sp) mirrors.push({ ...sp, x: x + 0.5, y: y + 0.5, z: blockZ(map, x, y) });
+    }));
+  }
 
+  // A block is painted again only where it may stand in front of something.
+  const busy = (x, y) => {
+    const t = map.grid[y] && map.grid[y][x], k = y * map.w + x;
+    return !!t && (actors.has(k) || airs.has(k) || (scene.flames && scene.flames.has(k)) ||
+      t.hazard === 'fire' || (mirrors && t.hazard === 'water') || (t.obstacle && !FLAT.has(t.obstacle)));
+  };
   for (let d = 0; d <= map.w + map.h - 2; d++) {
-    for (let x = Math.max(0, d - map.h + 1); x <= Math.min(d, map.w - 1); x++) {
+    // right to left, so a shadow thrown to the right lands on finished ground
+    for (let x = Math.min(d, map.w - 1); x >= Math.max(0, d - map.h + 1); x--) {
       const y = d - x, k = y * map.w + x;
       const t = map.grid[y][x];
       const z = blockZ(map, x, y);
       const sight = map.sight(x, y);
-      stampBlock(ctx, view, map, x, y, z);
-      if (decals && decals.by.has(k)) drawDecals(ctx, view, x, y, z, decals.by.get(k));
+      const c = project(view, x + 0.5, y + 0.5, z);
+      const m = OVERHANG * view.s; // things on a tile off screen may still reach into it
+      if (c.x < -m || c.x > view.cw + m || c.y < -m || c.y > view.ch + m) continue;
+      const again = blocks[k] && standsBefore(map, x, y, busy), wet = mirrors && t.hazard === 'water' && sight === 'clear';
+      if (again) stamp(ctx, blocks[k], ox, oy, stretch);
+      if (wet) drawReflections(ctx, view, map, x, y, z, mirrors);
+      if ((again || wet) && decals && decals.by.has(k)) drawDecals(ctx, view, x, y, z, decals.by.get(k));
       if (sight !== 'hidden') {
         drawObstacle(ctx, view, map, x, y, z);
         if (t.hazard === 'fire' && sight === 'clear') drawFlames(ctx, view, x, y, z, 13);
       }
-      const c = project(view, x + 0.5, y + 0.5, z);
       for (const a of actors.get(k) || []) a.draw(c, z);
       if (scene.flames && scene.flames.has(k)) drawFlames(ctx, view, x, y, z, 34);
       for (const a of airs.get(k) || []) a.draw(c, z);
+      if (scene.over) scene.over(x, y);
     }
   }
 }

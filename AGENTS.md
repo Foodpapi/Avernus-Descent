@@ -45,6 +45,9 @@ hand-off log and source of truth for what shipped — read it before starting wo
 - Preserve existing data counts and sound/art slots; many tests assert them.
 - `src/data/build.png` is the source sheet for the isometric tiles; never edit it. Recut with
   `python3 tools/art/cut_iso.py`, and place or click tiles only through `src/render/iso.js`.
+- The rules resolve instantly; `src/render/stage.js` only delays what is *shown*. Never make rules wait for
+  animation. Call `noteAct()` before an attack's rolls so its numbers and sounds land with the blow.
+- Animation is off without `window.matchMedia` (jsdom), so tests stay synchronous; `feel_test` turns it on.
 - Never commit secrets or `.env` files.
 
 ## Verification

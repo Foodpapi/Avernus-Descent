@@ -10,7 +10,7 @@ import { SPELL_MAP, cantripDmg } from '../data/spells.js';
 import {
   unitAt, getStatus, addStatus, removeStatus, unitAc, findPath, isPassable, hasLOS, inBounds, elevationAt,
   startOfTurnReset, currentUnit, alivePlayers, aliveEnemies, attackRoll,
-  hasAction, hasBonus, spendAction, spendBonus, pushPopup, pushFx,
+  hasAction, hasBonus, spendAction, spendBonus, noteAct, pushPopup, pushFx,
 } from './combat.js';
 import {
   log, moveUnit, weaponAttack, castSpell, useItem, applyDamage, healUnit, endTurn, skipTurn,
@@ -342,6 +342,7 @@ export function monsterAttack(combat, u, target, def, opts = {}) {
   const rangeTiles = typeof def.range === 'number' ? def.range : (def.range === 'melee' ? 1 : 1);
   const isRanged = typeof def.range === 'number';
   if (dist > rangeTiles) return { hit: false, outOfRange: true };
+  noteAct(combat, u, target, isRanged ? 170 : 0);
 
   // Ranged monster shots hit the first body or object (friendly fire included).
   if (isRanged && target && !opts.noIntercept) {

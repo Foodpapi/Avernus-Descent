@@ -15,7 +15,7 @@ import {
 import {
   unitAt, getStatus, addStatus, removeStatus, unitAc, elevationAt, inBounds, isPassable, moveCost, findPath,
   hasLOS, canSee, coverFor, roll, d20, attackRoll, updateVision, enemyVisible, startOfTurnReset, currentUnit,
-  aliveEnemies, alivePlayers, DMG_TYPES, pushPopup, pushFx, firstProjectileBlocker, stampObstacleHp,
+  aliveEnemies, alivePlayers, DMG_TYPES, noteAct, pushPopup, pushFx, firstProjectileBlocker, stampObstacleHp,
   canSeeUnit, whoCanSee, isClearlySeen, whoCanHear, missilePath,
 } from './combat.js';
 
@@ -247,6 +247,7 @@ export function moveUnit(combat, u, path) {
   let moved = 0;
   const steps = [];
   for (const step of path) {
+    Audio.from(u);
     if (u.moveRemaining <= 0) break;
     if (u.hp <= 0) break; // dying units stop moving
     if (!isPassable(combat, step.x, step.y)) break;
@@ -317,6 +318,7 @@ export function moveUnit(combat, u, path) {
 function enemyOpportunityAttack(combat, enemy, mover) {
   const atk = (enemy.char.attacks || []).find(a => a.range === 'melee') || (enemy.char.attacks || [])[0];
   if (!atk) return;
+  noteAct(combat, enemy, mover);
   Audio.weaponSwing(monsterSwingCandidates(atk));
   const toHit = (atk.toHit || 0) + (enemy.char.toHitBonus || 0);
   const rr = attackRoll(combat.rng, combat, enemy, mover, toHit, { melee: true });
@@ -595,11 +597,13 @@ export function weaponAttack(combat, attacker, target, opts = {}) {
   const char = attacker.char;
   const weaponId = opts.weaponId || (char.weapon ? char.weapon.base : 'fists');
   const weapon = WEAPONS[weaponId] || FISTS;
-  Audio.weaponSwing(weaponSwingCandidates(weapon));
   const isRanged = (typeof weapon.range === 'string' && weapon.range.startsWith('ranged')) || opts.ranged;
   const reach = (weapon.properties || []).includes('reach') ? 2 : 1;
   const thrownProp = (weapon.properties || []).find(p => typeof p === 'string' && p.startsWith('thrown'));
   const rangeTiles = isRanged ? parseInt(weapon.range.replace('ranged(', '').replace(')', '')) : (thrownProp ? parseInt(thrownProp.split('(')[1]) : reach);
+  const goal = target || opts.aim;
+  noteAct(combat, attacker, goal, goal && (isRanged || Math.max(Math.abs(attacker.x - goal.x), Math.abs(attacker.y - goal.y)) > reach) ? 170 : 0);
+  Audio.weaponSwing(weaponSwingCandidates(weapon));
 
   // Allow firing at a bare tile (destroyable object) via opts.aim
   if (!target && opts.aim) target = { x: opts.aim.x, y: opts.aim.y, id: null, name: 'the obstacle', char: {}, hp: 1, maxHp: 1, dead: false, statuses: [], team: 'object' };
@@ -1043,6 +1047,7 @@ export function castSpell(combat, caster, spellId, opts = {}) {
     if (idx >= 0) char.inventory.splice(idx, 1);
   }
 
+  noteAct(combat, caster, opts.aim || opts.target || caster, sp.mode === 'melee' ? 0 : ['ranged', 'aoe'].includes(sp.mode) ? 250 : 1);
   // The spell's voice: per-spell file → damage-type → role → generic.
   Audio.spellCast(spellCastCandidates(sp));
 
@@ -2152,6 +2157,7 @@ export function useItem(combat, user, itemUid, target) {
     }
     case 'throw': {
       if (!target) return { ok: false, msg: 'Need a target.' };
+      noteAct(combat, user, target, 170);
       Audio.play('items/potion_throw', { vol: 0.8 });
       const inter = interceptProjectile(combat, user, target, { label: def.name });
       if (inter.redirected && inter.target) target = inter.target;
@@ -2506,6 +2512,7 @@ export function recastMoonbeam(combat, caster, aim) {
     return false;
   }
   const oldX = effect.x, oldY = effect.y;
+  noteAct(combat, caster, aim, 1);
   effect.x = aim.x;
   effect.y = aim.y;
   log(combat, `🌙 ${caster.name} recasts Moonbeam — no spell slot spent!`);
@@ -2595,6 +2602,7 @@ export function wildShapeAttack(combat, u, target, atkIndex = 0) {
   const atk = form.attacks[atkIndex] || form.attacks[0];
   const dist = Math.max(Math.abs(u.x - target.x), Math.abs(u.y - target.y));
   if (dist > (atk.range || 1)) return { hit: false, outOfRange: true };
+  noteAct(combat, u, target);
   Audio.weaponSwing(monsterSwingCandidates(atk));
   const toHit = (atk.toHit || 0) + townMod(u.char, 'attack');
   const rr = attackRoll(combat.rng, combat, u, target, toHit, { melee: true });

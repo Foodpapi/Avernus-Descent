@@ -384,6 +384,7 @@ h3 { font-size: 18px; margin-top: 8px; }
   display: flex; flex-direction: column; gap: 6px; padding: 8px; overflow: hidden;
 }
 .hud-top { display: flex; flex-direction: column; gap: 6px; }
+.hud-loc, .hud-weather { padding-right: 88px; }
 .hud-loc { font-weight: bold; color: var(--gold-bright); font-size: 14px; }
 .hud-weather { font-size: 10.5px; color: var(--muted); }
 .hud-hide {
@@ -611,7 +612,17 @@ p.penalty { color: var(--red); }
   position: relative; border: 2px solid #2a2a3c; border-radius: 8px;
   overflow: hidden; background: #0a0a12; margin: 0 auto;
 }
-#walk-canvas { display: block; }
+#walk-canvas { display: block; touch-action: pan-y; }
+.close-up #walk-canvas, .close-up .walk-npc { touch-action: none; }
+.canvas-wrap, .walk-canvas-wrap { user-select: none; -webkit-user-select: none; }
+.grabbing, .grabbing * { cursor: grabbing !important; }
+.cam-buttons { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 6px; z-index: 2; }
+.cam-btn {
+  width: 34px; height: 34px; padding: 0; border-radius: 8px; cursor: pointer; font-size: 18px; line-height: 1;
+  color: #e8d8b0; background: rgba(12,8,6,.72); border: 1px solid #5a4a3a; touch-action: manipulation;
+}
+.cam-btn:hover { background: rgba(40,26,18,.92); }
+@media (pointer: coarse) { .cam-btn { width: 42px; height: 42px; } }
 .walk-npc-layer { position: absolute; inset: 0; pointer-events: none; }
 .walk-npc {
   position: absolute; transform: translate(-50%, -75%);
@@ -672,7 +683,7 @@ p.penalty { color: var(--red); }
 }
 
 /* Sound toggle (fixed top-right, always available) */
-#sound-toggle {
+#sound-toggle, #settings-toggle {
   position: fixed;
   top: 10px;
   right: 10px;
@@ -689,4 +700,15 @@ p.penalty { color: var(--red); }
   padding: 0;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
 }
-#sound-toggle:hover { background: rgba(40, 26, 18, 0.9); }
+#settings-toggle { right: 54px; }
+#sound-toggle:hover, #settings-toggle:hover { background: rgba(40, 26, 18, 0.9); }
+
+/* Effects settings and the frame profiler */
+.settings-panel { max-width: 380px; }
+.settings-line { display: flex; align-items: center; gap: 10px; padding: 8px 4px; cursor: pointer; }
+.settings-line input { width: 18px; height: 18px; accent-color: #c9a227; }
+#frame-stats {
+  position: fixed; left: 8px; top: 8px; z-index: 5000; pointer-events: none; margin: 0;
+  padding: 6px 9px; border-radius: 6px; background: rgba(6, 6, 12, 0.82); color: #b8e0b8;
+  font: 11px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre;
+}

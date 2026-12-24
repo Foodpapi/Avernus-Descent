@@ -745,19 +745,55 @@ codes matter. Do NOT run suites through `headless.js` — that file is its own s
   ledges), and scenery on a plateau is raised with it instead of sitting in a hole.
 - `drawTile()` in `sprites.js` is no longer used by the game, only by `asset_test`. Cache stamp **v=69**.
 
+## 10.19 Movement, light, sound and feel — v=70 (2026-12-23)
+
+- **Request:** a long list of 3D-engine features. Built as what they mean for a 2D canvas sprite game:
+  - *Shadows / GI:* `render/light.js` bakes sun, sky and coloured glow (one bounce) from the height field, 4x4
+    samples per tile, only near changes. Laid over the cached blocks by `paintLight` in `iso.js`.
+  - *Reflections:* `drawReflections` / `mirrorBanks` in `iso.js` (water tiles).
+  - *Animation:* `render/motion.js` (state machine, walk blend, springs, strikes warped to the target, hit stop,
+    shake) poses the jointed paper doll in `render/rig.js` (two-bone IK legs). Art is still one flat picture.
+  - *Particles, fracture, hair:* `particles.js`, `fracture.js`, `strands.js` (hair: creation portraits only).
+  - *Feel:* `game/feel.js` (settings, rumble), key buffering, late-[E] grace and early-click memory in `ui.js`.
+  - *Sound:* `game/acoustics.js` (pan, distance, occlusion, generated impulse responses); `Audio.act/from/setSpace`.
+  - *Budget:* `Governor` in `stage.js` thins effects when frames run long; ⚙ → "Show frame times". Unit and object
+    art is shrunk to 512px on load (`slim` in `assets.js`): about 1.45 GB decoded → 126 MB.
+- **Not applicable / not built:** bindless rendering, GPU-simulated particles, GPU timers (canvas exposes no
+  GPU), virtual shadow maps, true skeletal meshes, world streaming (every map fits on one screen).
+- **Painting cost:** script time says nothing about canvas painting, which is deferred. Without a graphics card a
+  frame took ~105 ms to paint and queued frames froze the page for seconds. Now the board plus coloured tiles is one
+  cached picture (`markedGround`), only blocks that hide something are repainted (`hides`), and `finishPainting` in
+  `ui.js` times a real frame now and then so `Governor.pace` spaces the rest. ~39 ms, no pile-up. Measure with a
+  pixel read-back, never with `performance.now()` around `render()`.
+- **Timing:** `noteAct()` groups the popups, fx and sounds that follow it; `Stage` holds them until contact.
+- Fixed on the way: Hex's delayed damage number could be dropped because the redraw loop stopped too early.
+- Cache stamp **v=70**.
+
+## 10.20 Camera: zoom, pan, follow — v=71 (2026-12-23)
+
+- `render/camera.js`: `Camera` (zoom 1 = whole map, looks at a point in board px, eased, clamped to the map, zoom
+  remembered per scene kind in `avernus_camera`) and `steer` (wheel, drag, pinch on the canvas wrapper; a press is a
+  drag only past 8px and only when zoomed in). `makeView` remains the whole-map view.
+- `followFight` in `ui.js` brings the acting unit and its target into view, never an unseen enemy, and not within
+  1.2 s of the player moving the view. `feel.follow` switches it off.
+- Block and ground bitmaps in `iso.js` are now in board px, so panning only slides them. After a zoom the old picture
+  is stretched while sharp blocks are made ten a frame (`groundFor`); the whole-map picture is kept as a fallback.
+  Baking everything at once froze a machine without a graphics card for 2-4 s.
+- Fixed: tile highlights could paint over a raised block in front of them (`standsBefore`).
+
 ## 11. How to Resume in a New Chat
 
 Start a new conversation and say something like:
 
 "Continue Avernus Descent at `/home/user/avernus-descent`. Read CONTEXT_LOG.md first.
-Latest shipped work is **v=69** (isometric view). Previous: **v=68** (worn clothes with male/female fits); **v=67** (full body under clothes, ±10% builds); **v=66** (consistent avatar anti-aliasing); **v=65** (MapleStory rig rebuilt from measured offsets); **v=64** (avatar alignment fixes); **v=63** (MapleStory chibi avatar); **v=62** (MapleStory hair sheet); **v=61** (pre-made CC0 hair sprites); **v=60** (anime/Toriyama portrait pass); **v=59** (BG3-style appearance editor); **v=58** (creation-screen portraits); **v=57** (optimization + correctness sweep); **v=56** (combat log prints initiative and auto-scrolls); **v=55** (Magic Missile darts are guided — they curve around intervening
+Latest shipped work is **v=71** (camera). Previous: **v=70** (movement, light, sound and feel); **v=69** (isometric view); **v=68** (worn clothes with male/female fits); **v=67** (full body under clothes, ±10% builds); **v=66** (consistent avatar anti-aliasing); **v=65** (MapleStory rig rebuilt from measured offsets); **v=64** (avatar alignment fixes); **v=63** (MapleStory chibi avatar); **v=62** (MapleStory hair sheet); **v=61** (pre-made CC0 hair sprites); **v=60** (anime/Toriyama portrait pass); **v=59** (BG3-style appearance editor); **v=58** (creation-screen portraits); **v=57** (optimization + correctness sweep); **v=56** (combat log prints initiative and auto-scrolls); **v=55** (Magic Missile darts are guided — they curve around intervening
 creatures/objects and always hit the chosen target, per 5e). Stay ready for the next play-test bug or polish request."
 
 The workspace (including this file and `.git`) persists across chats. GitHub
 https://github.com/Foodpapi/Avernus-Descent `main` is at `65d5f03` (full game through v=44).
 This handoff log update (now v=57) is newer than that commit.
 
-Battery (32): `meta_test dom_test flow_test inspect_test radial_test economy_test spellbook_test
+Battery (35): `camera_test feel_test iso_test` + `meta_test dom_test flow_test inspect_test radial_test economy_test spellbook_test
 popup_test reaction_test campfire_test features_test console_test fixes_test spellfx_test
 gear_test walk_test sheetclick_test feats_test asset_test loading_test layering_test hex_test
 sounds_test moonbeam_test projectile_test hide_test breath_test playermove_test races_test

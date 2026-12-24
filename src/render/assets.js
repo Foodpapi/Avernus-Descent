@@ -28,6 +28,30 @@ export function assetStatus(path) {
   return imageCache.get(path) ? 'loaded' : 'missing';
 }
 
+// Figures and scenery are painted at up to 1600x2000 but never shown above a
+// few hundred pixels. Keeping them all decoded at full size would take well
+// over a gigabyte, so each is shrunk on arrival and the original let go.
+const ART_MAX = 512;
+function slim(path, img) {
+  const w = img.naturalWidth || 0, h = img.naturalHeight || 0;
+  if (!/^(units|objects)\//.test(path) || Math.max(w, h) <= ART_MAX) return img;
+  try {
+    const k = ART_MAX / Math.max(w, h), c = document.createElement('canvas');
+    c.width = Math.round(w * k); c.height = Math.round(h * k);
+    const cx = c.getContext('2d');
+    cx.imageSmoothingQuality = 'high';
+    cx.drawImage(img, 0, 0, c.width, c.height);
+    return c;
+  } catch (e) { return img; }
+}
+
+/** Decoded size of the art being held, in bytes. */
+export function artBytes() {
+  let n = 0;
+  for (const img of imageCache.values()) if (img) n += (img.naturalWidth || img.width || 0) * (img.naturalHeight || img.height || 0) * 4;
+  return n;
+}
+
 export function loadAsset(path, onChange) {
   if (!isBrowser()) return null;
   if (imageCache.has(path)) {
@@ -41,7 +65,7 @@ export function loadAsset(path, onChange) {
   }
   const p = new Promise((resolve) => {
     const img = new Image();
-    img.onload = () => { imageCache.set(path, img); resolve(img); };
+    img.onload = () => { const art = slim(path, img); imageCache.set(path, art); resolve(art); };
     img.onerror = () => { imageCache.set(path, null); resolve(null); };
     img.src = BASE + path;
   });

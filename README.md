@@ -6,6 +6,14 @@ A turn-based tactical roguelike with 2D sprites on an isometric 3D-style battlef
 
 ---
 
+## ✨ Movement, light and sound
+
+Figures walk, hop up ledges, wind up, lunge, flinch and fall. Blocks, scenery and people cast shadows; lava and fires light the stone around them; water mirrors what stands beside it. Broken scenery flies apart. Hits pause the action for a moment, shake the view and buzz a phone or gamepad. Battle sounds come from where they happen, are muffled by distance and walls, and echo to suit the place.
+
+**Camera:** scroll or pinch to zoom, drag to look around, or use the − ⤢ + buttons (keys `-` `0` `+`; arrows or WASD also pan in a fight). Zoomed in, the view follows whoever is acting; ⚙ can turn that off. Your zoom is remembered.
+
+The **⚙** button (top right) sets effects to Full, Light (movement only) or Off, switches shake and vibration, and shows frame times. A system-wide "reduce motion" setting starts the game with effects off.
+
 ## Core Loop
 
 1. **Forge your hero** — pick a race and one of the **12 core 5e classes** (with subclasses), assign standard-array ability scores, name them.
