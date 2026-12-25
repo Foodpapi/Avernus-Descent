@@ -2,7 +2,18 @@
 import { feel, setFeel } from './game/feel.js';
 
 const EFFECTS = [['full', 'Full', 'Movement, light and shadow, weather, reflections'], ['light', 'Light', 'Movement only — kinder to old phones'], ['off', 'Off', 'Everything stands still']];
-const SWITCHES = [['follow', 'Camera follows the action when zoomed in'], ['shake', 'Screen shake'], ['rumble', 'Vibration (phone or gamepad)'], ['stats', 'Show frame times']];
+const CHOICES = [
+  ['renderScale', 'Render scale', [['auto', 'Auto'], ['1', '100%'], ['0.75', '75%'], ['0.5', '50%']]],
+  ['grade', 'Colour grade', [['natural', 'Natural'], ['warm', 'Warm'], ['cool', 'Cool'], ['vivid', 'Vivid']]],
+  ['tone', 'Tone map', [['sdr', 'SDR'], ['aces', 'ACES'], ['reinhard', 'Reinhard']]],
+  ['textureFilter', 'Sprite filtering', [['auto', 'Auto'], ['smooth', 'Smooth'], ['pixel', 'Pixel']]],
+];
+const SWITCHES = [
+  ['follow', 'Camera follows the action when zoomed in'], ['shake', 'Screen shake'],
+  ['rumble', 'Vibration (phone or gamepad)'], ['stats', 'Show frame times'],
+  ['footPlanting', 'Foot planting'], ['rootMotion', 'Root motion & motion warping'],
+  ['motionBlur', 'Motion blur (opt-in)'], ['hrtf', 'HRTF spatial audio'], ['inputBuffer', 'Input buffering'],
+];
 
 function make(tag, cls, text) {
   const e = document.createElement(tag);
@@ -36,6 +47,20 @@ export function openSettings() {
     }
     panel.appendChild(row);
     panel.appendChild(make('p', 'muted center', EFFECTS.find(e => e[0] === feel.effects)[2]));
+    for (const [key, label, options] of CHOICES) {
+      const line = make('div', 'settings-choice');
+      line.appendChild(make('span', 'muted', label));
+      const row = make('div', 'row-center');
+      for (const [value, text] of options) {
+        const b = make('button', 'btn opt' + (String(feel[key]) === value ? ' selected' : ''), text);
+        b.setAttribute('aria-pressed', String(String(feel[key]) === value));
+        b.addEventListener('click', () => { setFeel(key, value); paint(); });
+        row.appendChild(b);
+      }
+      line.appendChild(row);
+      panel.appendChild(line);
+    }
+    panel.appendChild(make('p', 'muted center', 'Auto scales only the canvas backing store. HDR display and GPU-only techniques are not emulated.'));
     for (const [id, label] of SWITCHES) {
       const line = make('label', 'settings-line');
       const box = make('input');

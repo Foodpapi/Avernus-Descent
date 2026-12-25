@@ -16,6 +16,18 @@ const clamp01 = (t) => (t < 0 ? 0 : t > 1 ? 1 : t);
 const smooth = (t) => { t = clamp01(t); return t * t * (3 - 2 * t); };
 const mix = (a, b, t) => a + (b - a) * t;
 
+/** Blend two scalar animation channels (the 1D blend-space operation). */
+export function blend(a, b, weight) { return mix(a, b, clamp01(weight)); }
+
+/** Blend matching numeric pose channels while leaving metadata untouched. */
+export function blendPoses(a, b, weight) {
+  const t = clamp01(weight), out = { ...a };
+  for (const key of Object.keys(b)) {
+    if (typeof b[key] === 'number' && typeof a[key] === 'number') out[key] = blend(a[key], b[key], t);
+  }
+  return out;
+}
+
 // Shortest-path fade so that clips never pop in or out.
 export function clipWeight(t, dur, fadeIn = 60, fadeOut = 120) {
   return smooth(t / fadeIn) * smooth((dur - t) / fadeOut);
@@ -28,6 +40,19 @@ export function strikeCurve(t) {
   return 1 - smooth((t - WINDUP - 50) / (CLIPS.attack - WINDUP - 50));
 }
 
+/**
+ * A two-phase foot cycle in root-local units. During stance the foot travels
+ * backwards relative to the moving root (so its world position stays planted);
+ * during swing it lifts and reaches forward again. The two legs are half a
+ * cycle apart. This is a 2D foot-planting approximation, not a physics sim.
+ */
+export function plantedLegCycle(progress, phase = 0, stride = 0.12) {
+  const p = ((progress + phase) % 1 + 1) % 1, stance = 0.62;
+  if (p < stance) return { fwd: stride * (0.5 - p / stance), lift: 0, planted: true };
+  const q = (p - stance) / (1 - stance);
+  return { fwd: -stride / 2 + stride * smooth(q), lift: Math.sin(q * Math.PI) * 0.065, planted: false };
+}
+
 function spring(s, dt, stiff, damp) {
   // small fixed steps keep it stable after a long frame
   for (let left = dt / 1000; left > 0; left -= 0.008) {
@@ -38,7 +63,10 @@ function spring(s, dt, stiff, damp) {
 }
 
 export class Director {
-  constructor() {
+  constructor({ footPlanting = true, rootMotion = true, motionWarping = true } = {}) {
+    this.footPlanting = footPlanting;
+    this.rootMotion = rootMotion;
+    this.motionWarping = motionWarping;
     this.time = 0;       // runs slow or stops during a hit stop
     this.last = null;
     this.freeze = 0;
@@ -183,7 +211,9 @@ export class Director {
     const a = this.actors.get(id);
     if (!a) return null;
     const at = this.place(a), m = a.move, t = this.time;
-    const pose = { state: 'idle', ...at, tx: a.x, ty: a.y, lean: 0, bend: 0, sx: 1, sy: 1, rot: 0, legs: null, face: a.face, fall: 0 };
+    const pose = { state: 'idle', ...at, tx: a.x, ty: a.y, rootX: at.x, rootY: at.y, rootZ: at.z,
+      lean: 0, bend: 0, sx: 1, sy: 1, rot: 0, legs: null, face: a.face, fall: 0,
+      footPlanting: this.footPlanting, rootMotion: this.rootMotion };
     if (m && m.x + m.y > a.x + a.y) { pose.tx = Math.round(m.x); pose.ty = Math.round(m.y); } // nearer tile hides less
 
     // locomotion: speed 0..1 blends idle into walk; it lingers a moment between steps
@@ -196,7 +226,14 @@ export class Director {
       const cycle = (at.x + at.y) * Math.PI;
       const swing = Math.sin(cycle) * speed;
       if (m && m.hop) pose.legs = [{ fwd: 0.03, lift: 0.07 }, { fwd: -0.04, lift: 0.04 }];
-      else {
+      else if (this.footPlanting && m) {
+        const progress = clamp01((t - m.t0) / m.dur), turn = m.dir || a.face;
+        pose.legs = [0, 1].map(i => {
+          const foot = plantedLegCycle(progress, i * 0.5);
+          return { fwd: foot.fwd * turn, lift: foot.lift, planted: foot.planted };
+        });
+        pose.z += Math.abs(Math.sin(cycle)) * 0.09 * speed;
+      } else {
         pose.legs = [{ fwd: swing * 0.06, lift: Math.max(0, Math.cos(cycle)) * 0.055 * speed }, { fwd: -swing * 0.06, lift: Math.max(0, -Math.cos(cycle)) * 0.055 * speed }];
         pose.z += Math.abs(Math.sin(cycle)) * 0.09 * speed;
       }
@@ -209,13 +246,13 @@ export class Director {
       pose.state = c.name;
       if (c.name === 'attack') {
         const k = strikeCurve(age);
-        pose.x += c.dx * k; pose.y += c.dy * k;
+        if (this.rootMotion && this.motionWarping) { pose.x += c.dx * k; pose.y += c.dy * k; }
         pose.lean += a.face * k * 0.2; pose.bend += a.face * k * 0.1;
         pose.sy -= (k < 0 ? -k * 0.45 : k * 0.05) * w;
         pose.legs = [{ fwd: a.face * Math.max(0, k) * 0.09, lift: 0 }, { fwd: -a.face * Math.max(0, k) * 0.07, lift: Math.max(0, k) * 0.03 }];
       } else if (c.name === 'cast') {
         const k = strikeCurve(age);
-        pose.x += c.dx * Math.max(0, k); pose.y += c.dy * Math.max(0, k); // recoil
+        if (this.rootMotion && this.motionWarping) { pose.x += c.dx * Math.max(0, k); pose.y += c.dy * Math.max(0, k); }
         pose.lean += a.face * k * 0.1; pose.sy += (k < 0 ? k * 0.3 : k * 0.07) * w;
       } else if (c.name === 'hit' || c.name === 'dodge') {
         const k = Math.sin(Math.PI * clamp01(age / CLIPS[c.name]) ** 0.6) * w;

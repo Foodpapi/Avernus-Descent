@@ -15,7 +15,11 @@ const BURSTS = {
 
 export class Stage {
   constructor() {
-    this.director = new Director();
+    this.director = new Director({
+      footPlanting: feel.footPlanting !== false,
+      rootMotion: feel.rootMotion !== false,
+      motionWarping: feel.rootMotion !== false,
+    });
     this.parts = new Particles();
     this.debris = new Debris();
     this.last = null;

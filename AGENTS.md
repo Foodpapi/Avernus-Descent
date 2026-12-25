@@ -8,7 +8,7 @@ hand-off log and source of truth for what shipped — read it before starting wo
 ## Commands
 - Install (only if `node_modules/` is missing): `npm install` (jsdom is the only devDependency).
 - Serve: `npm run serve` → http://localhost:8080. There is no build step needed to play.
-- Full battery: `npm test` (headless 40-battle engine sim + 31 regression suites).
+- Full battery: `npm test` (headless 40-battle engine sim + 35 regression suites).
 - One suite: `node tools/<name>_test.mjs` (e.g. `node tools/appearance_test.mjs`).
 - Deploy copy: `npm run build` → `dist/` (also runs the headless sim).
 - Asset manifests: `npm run manifest`, `npm run manifest:sounds`, `npm run check:sounds`.

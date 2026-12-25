@@ -1,5 +1,5 @@
 # AVERNUS DESCENT — PROJECT CONTEXT LOG
-**Last updated:** 2026-08-23 (v=56 combat log shows initiative rolls at floor start + auto-scrolls)
+**Last updated:** 2026-12-25 (v=72 2D presentation and feature-applicability pass)
 **Purpose:** This file is the complete hand-off document for continuing development.
 A new chat can restore full context by reading this file (it lives in the workspace at
 `/home/user/avernus-descent/CONTEXT_LOG.md`). Keep it updated at the end of every workstream.
@@ -297,7 +297,7 @@ preview and reports bugs with exact details (tile coordinates, spells, classes).
 2. Run the **full battery** (below) — all must exit 0. Reinstall jsdom first if the suites fail
    with `ERR_MODULE_NOT_FOUND: Cannot find package 'jsdom'` → `npm install jsdom@24 --no-audit
    --no-fund` (jsdom does NOT persist across turns; this is expected nearly every turn).
-3. Bump `index.html` version stamp (`?v=N` → `?v=N+1`). Currently v=57 → next is v=58.
+3. Bump `index.html` version stamp (`?v=N` → `?v=N+1`). Currently v=72 → next is v=73.
 4. `node tools/build.js` (regenerates dist/; it also runs a 40-battle headless sim).
 5. Restart server if dead (server processes do NOT persist across turns): use the process tool,
    cwd `/home/user/avernus-descent`, command `node tools/serve.js`, port 8080. Kill old:
@@ -786,15 +786,52 @@ codes matter. Do NOT run suites through `headless.js` — that file is its own s
 Start a new conversation and say something like:
 
 "Continue Avernus Descent at `/home/user/avernus-descent`. Read CONTEXT_LOG.md first.
-Latest shipped work is **v=71** (camera). Previous: **v=70** (movement, light, sound and feel); **v=69** (isometric view); **v=68** (worn clothes with male/female fits); **v=67** (full body under clothes, ±10% builds); **v=66** (consistent avatar anti-aliasing); **v=65** (MapleStory rig rebuilt from measured offsets); **v=64** (avatar alignment fixes); **v=63** (MapleStory chibi avatar); **v=62** (MapleStory hair sheet); **v=61** (pre-made CC0 hair sprites); **v=60** (anime/Toriyama portrait pass); **v=59** (BG3-style appearance editor); **v=58** (creation-screen portraits); **v=57** (optimization + correctness sweep); **v=56** (combat log prints initiative and auto-scrolls); **v=55** (Magic Missile darts are guided — they curve around intervening
+Latest shipped work is **v=72** (2D presentation/applicability pass). Previous: **v=71** (camera); **v=70** (movement, light, sound and feel); **v=69** (isometric view); **v=68** (worn clothes with male/female fits); **v=67** (full body under clothes, ±10% builds); **v=66** (consistent avatar anti-aliasing); **v=65** (MapleStory rig rebuilt from measured offsets); **v=64** (avatar alignment fixes); **v=63** (MapleStory chibi avatar); **v=62** (MapleStory hair sheet); **v=61** (pre-made CC0 hair sprites); **v=60** (anime/Toriyama portrait pass); **v=59** (BG3-style appearance editor); **v=58** (creation-screen portraits); **v=57** (optimization + correctness sweep); **v=56** (combat log prints initiative and auto-scrolls); **v=55** (Magic Missile darts are guided — they curve around intervening
 creatures/objects and always hit the chosen target, per 5e). Stay ready for the next play-test bug or polish request."
 
 The workspace (including this file and `.git`) persists across chats. GitHub
 https://github.com/Foodpapi/Avernus-Descent `main` is at `65d5f03` (full game through v=44).
-This handoff log update (now v=57) is newer than that commit.
+This handoff log update (now v=72) is newer than that commit.
 
-Battery (35): `camera_test feel_test iso_test` + `meta_test dom_test flow_test inspect_test radial_test economy_test spellbook_test
+Battery (36 including headless): `camera_test feel_test iso_test presentation_test` + `meta_test dom_test flow_test inspect_test radial_test economy_test spellbook_test
 popup_test reaction_test campfire_test features_test console_test fixes_test spellfx_test
 gear_test walk_test sheetclick_test feats_test asset_test loading_test layering_test hex_test
 sounds_test moonbeam_test projectile_test hide_test breath_test playermove_test races_test
 check_hd appearance_test` + `headless.js`.
+
+## 12. 2D presentation & applicability pass — v=72 (2026-12-25)
+
+- **Request/root cause:** the feature list mixed true 3D/GPU technologies with
+  useful Canvas 2D equivalents. v=70 had already added baked light, water
+  reflections, the paper-doll director, particles, fracture, spatial audio and
+  the frame governor; this pass fills the remaining practical gaps without
+  pretending that a 2D canvas has a ray tracer or GPU compute pipeline.
+- **Input and animation:** `game/input.js` adds expiring input buffering and
+  coyote-style interaction grace, wired into walking and early combat clicks.
+  `motion.js` adds blend helpers, root-motion controls and root-local foot
+  planting; `rig.js` adds general 2D two-bone IK and Catmull–Rom spline math.
+  Existing hit stop, shake, springs, state clips and hair strands remain.
+- **Rendering:** `post.js`/`color.js` add opt-in temporal motion blur, RGB
+  colour LUTs and ACES/Reinhard SDR tone mapping. Auto/100%/75%/50% backing-store
+  scaling, Auto/Smooth/Pixel sprite filtering, and the corresponding ⚙ controls
+  are live. Post processing runs after the scene but before combat labels so
+  text and reticles stay crisp. `atmosphere.js` adds layered height-density
+  fog; `culling.js`/`iso.js` add explicit view and off-screen shadow culling.
+- **Audio:** `acoustics.js` adds discrete stereo early reflections and spatial
+  metadata. `audio.js` uses Web Audio HRTF panners when available (with stereo
+  fallback), avoids double distance attenuation, and supports per-tile reverb
+  zone routing in addition to the existing convolution rooms.
+- **Materials:** `render/material.js` adds an energy-aware 2D diffuse/specular
+  response, hazard defaults and optional `tile.material` metadata for
+  metallic/roughness, sheen, clearcoat, anisotropy and subsurface tint. `iso.js`
+  turns the response into restrained screen-space glints and invalidates cached
+  blocks when material metadata or lighting changes.
+- **Audit:** `FEATURE_AUDIT.md` records every requested concept as present,
+  added, a 2D approximation, partial, or not applicable. True voxel/ray
+  tracing, GPU compute/shaders, bindless rendering, vendor upscalers/frame
+  generation, HDR display formats and 3D material pipelines are intentionally
+  not claimed.
+- **Verification:** `npm test` passed (40-battle headless sim + 35 regression
+  suites, including new `presentation_test`), `npm run build` passed, and the
+  static preview returned HTTP 200 for the page and new modules at port 4982.
+- Cache stamp is now **v=72**. Hard-refresh (Ctrl+Shift+R) after deploying.

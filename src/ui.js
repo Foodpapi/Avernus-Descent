@@ -29,7 +29,10 @@ import { chooseEnemyAction, executeEnemyTurn, planEnemySteps, performEnemyStep, 
 import * as Run from './game/run.js';
 import * as Audio from './game/audio.js';
 import { hear } from './game/acoustics.js';
-import { feel, motionOn, richOn, onFeelChanged } from './game/feel.js';
+import { feel, motionOn, richOn, onFeelChanged, getRenderScale } from './game/feel.js';
+import { InputBuffer, COMBAT_BUFFER_MS } from './game/input.js';
+import { applyPost, resetPost } from './render/post.js';
+import { drawMist } from './render/atmosphere.js';
 
 export let G = null; // global state set by main
 export function setG(g) { G = g; }
@@ -1093,9 +1096,11 @@ export function walkTilePoint(tx, ty) {
 }
 
 // Give a canvas its CSS size and a backing store dense enough to look sharp.
-// Returns the pixel ratio; the context is left scaled so callers draw in CSS px.
+// Auto mode lowers only the backing-store resolution when the frame governor
+// needs room; CSS layout, picking and game rules remain unchanged.
 function sizeCanvas(canvas, ctx, cw, ch) {
-  const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+  const device = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+  const dpr = Math.max(0.5, device * getRenderScale(governor.level));
   const bw = Math.max(1, Math.round(cw * dpr)), bh = Math.max(1, Math.round(ch * dpr));
   // Assigning width/height reallocates the store, so only when it changed.
   if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
@@ -1111,7 +1116,7 @@ function drawStanding(ctx, view, sp, c, alpha = 1) {
   const h = (sp._dispH || sp.height) * UNIT_SCALE * view.s;
   const box = { x: c.x - w / 2, y: c.y + HH * 0.4 * view.s - h, w, h };
   ctx.globalAlpha = alpha;
-  ctx.imageSmoothingEnabled = !!sp._isArt;
+  ctx.imageSmoothingEnabled = feel.textureFilter === 'pixel' ? false : feel.textureFilter === 'smooth' ? true : !!sp._isArt;
   ctx.drawImage(sp, box.x, box.y, w, h);
   ctx.imageSmoothingEnabled = true;
   ctx.globalAlpha = 1;
@@ -1132,6 +1137,7 @@ function drawFigure(ctx, view, map, stage, id, sp, { legged = true, alpha = 1, g
   const pose = stage.director.pose(id);
   const w = (sp._dispW || sp.width) * UNIT_SCALE, h = (sp._dispH || sp.height) * UNIT_SCALE;
   const s = view.s, foot = HH * 0.4;
+  if (feel.textureFilter !== 'auto') ctx.imageSmoothingEnabled = feel.textureFilter === 'smooth';
   const c = project(view, pose.x + 0.5, pose.y + 0.5, pose.z);
   if (!ghost) {
     const floor = Math.min(pose.z, groundZ(map, Math.round(pose.x), Math.round(pose.y)));
@@ -1147,7 +1153,7 @@ function drawFigure(ctx, view, map, stage, id, sp, { legged = true, alpha = 1, g
     ex.setTransform(1, 0, 0, 1, 0, 0);
     ex.globalCompositeOperation = 'source-over';
     ex.clearRect(0, 0, side, side);
-    ex.imageSmoothingEnabled = true;
+    ex.imageSmoothingEnabled = feel.textureFilter === 'pixel' ? false : true;
     ex.imageSmoothingQuality = 'high';
     drawRig(ex, sp, half, half, w * s * view.dpr, h * s * view.dpr, pose, legged);
     ex.globalCompositeOperation = 'source-atop';
@@ -1288,6 +1294,15 @@ function finishPainting(canvas) {
   } catch (e) { /* no canvas here */ }
 }
 
+// Optional post pass is last so it never changes tile picking or rule timing.
+function postFrame(canvas, ctx, stage) {
+  applyPost(canvas, ctx, {
+    grade: feel.grade,
+    tone: feel.tone,
+    blur: feel.motionBlur && stage && stage.busy ? 0.32 : 0,
+  });
+}
+
 // Bookkeeping at the end of every moving frame.
 function frameDone(started, stage) {
   const now = performance.now();
@@ -1310,6 +1325,7 @@ function showStats(now, stage) {
     `draw    ${governor.avg.toFixed(1)} ms of ${governor.budget} ms budget`,
     `rate    ${Math.round(1000 / governor.gap)} fps moving, ${Math.round(1000 / governor.idleGap)} idle`,
     `quality ${['full', 'reduced', 'lowest'][governor.level]}`,
+    `scale   ${Math.round(getRenderScale(governor.level) * 100)}% · ${feel.grade}/${feel.tone}`,
     `blocks  ${stats.blocks - statsBlocks} repainted`,
     `light   ${stats.lightTiles} tiles in ${stats.lightMs.toFixed(1)} ms (last bake)`,
     `bits    ${stage.parts.list.length} particles, ${stage.debris.bits.length} debris`,
@@ -1321,6 +1337,9 @@ function showStats(now, stage) {
 
 onFeelChanged(() => {
   if (!G || typeof document === 'undefined') return;
+  if (CS && CS.canvas) resetPost(CS.canvas);
+  const walkCanvas = $('#walk-canvas');
+  if (walkCanvas) resetPost(walkCanvas);
   if (!feel.stats) { const box = document.getElementById('frame-stats'); if (box) box.remove(); }
   if (G.combat && CS && CS.canvas.isConnected) { CS.stage = null; render(); }
   else if (G.walk && $('#walk-canvas')) { G.walk.stage = null; renderWalk(); }
@@ -1339,6 +1358,7 @@ function walkScene(kind) {
   const prev = G.walk;
   G.walk = createWalk(kind);
   const walk = G.walk;
+  walk.input = new InputBuffer();
   if (prev && prev.mapId === kind) {
     walk.x = prev.x; walk.y = prev.y; walk.facing = prev.facing;
   }
@@ -1522,6 +1542,7 @@ export function renderWalk(tick = false) {
     else drawStanding(ctx, view, drawUnitSprite({ char: hero }), tileCenter(view, map, walk.x, walk.y), 0.45);
   }
   if (!tick || cam.moved) syncNpcDom();
+  postFrame(canvas, ctx, stage);
   if (stage) frameDone(started, stage);
 }
 
@@ -1616,7 +1637,11 @@ function walkStep(dir) {
   w.keyTimer = setTimeout(() => {
     w.keyTimer = null;
     if (G.walk !== w || G.combat || document.querySelector('.overlay')) { w.held = w.next = null; return; }
-    const next = w.next || (w.held && w.held.dir);
+    const buffered = feel.inputBuffer && w.input ? w.input.consume('direction', performance.now()) : null;
+    // With the buffer enabled, a tap is consumed exactly once. Without it,
+    // only a still-held direction continues; legacy walk objects keep their
+    // original `next` behaviour for older callers/tests.
+    const next = buffered ? buffered.dir : (w.input ? (w.held && w.held.dir) : (w.next || (w.held && w.held.dir)));
     w.next = null;
     if (next) walkStep(next);
   }, WALK_STEP_MS);
@@ -1913,7 +1938,7 @@ export function combatScreen() {
   const canvas = el('canvas');
   canvas.id = 'combat-canvas';
   wrap.appendChild(canvas);
-  mountCamera(wrap, { grab: () => { if (canvas._dropPress) canvas._dropPress(); if (CS) CS.early = null; } });
+  mountCamera(wrap, { grab: () => { if (canvas._dropPress) canvas._dropPress(); if (CS) { CS.early = null; if (CS.input) CS.input.clear(); } } });
   root.appendChild(wrap);
   const hud = el('div');
   hud.className = 'combat-hud';
@@ -1929,6 +1954,7 @@ export function combatScreen() {
     hover: null,
     reachable: null,
     flash: {},
+    input: new InputBuffer(COMBAT_BUFFER_MS),
     view: null, // isometric projection, set by render()
     radial: null,
   };
@@ -1948,7 +1974,9 @@ function hearFrom(p, room) {
   const side = (at.x / CS.view.cw) * 2 - 1;
   if (!ear) return hear(side, 0, false, room);
   const dist = Math.max(Math.abs(ear.x - p.x), Math.abs(ear.y - p.y));
-  return hear(side, dist, dist > 1 && !Combat.hasLOS(combat, ear.x, ear.y, p.x, p.y), room);
+  const tile = combat.grid[p.y] && combat.grid[p.y][p.x];
+  const zone = (tile && tile.room) || room; // optional per-tile reverb zone
+  return hear(side, dist, dist > 1 && !Combat.hasLOS(combat, ear.x, ear.y, p.x, p.y), zone);
 }
 
 function buildHud(cs) {
@@ -3299,6 +3327,9 @@ function render(tick = false) {
 
   drawScene(ctx, view, { map, decals, actors, airs, flames, mirrors, over: stage && overTile(ctx, view, stage) });
   cs.bodies = bodies.filter(b => !b.u.dead);
+  // Grade/blur only the scene. Labels, reticles and floating numbers drawn
+  // afterwards remain crisp and are not recursively included in the trail.
+  postFrame(canvas, ctx, stage);
 
   // names, health and conditions stay readable whatever stands in front
   for (const b of bodies) drawUnitLabels(ctx, view, map, b, stage);
@@ -3396,10 +3427,10 @@ function drawObjectBars(ctx, view, map, combat) {
 
 // Ground colour, rim colour and mist colour of each lasting area effect.
 const AREA_LOOK = {
-  fog: { fill: 'rgba(200,210,220,0.45)', mist: 'rgba(225,232,240,0.34)' },
-  darkness: { fill: 'rgba(5,5,12,0.7)', mist: 'rgba(6,4,16,0.5)' },
-  smoke: { fill: 'rgba(120,120,130,0.4)', mist: 'rgba(130,130,140,0.34)' },
-  cloudkill: { fill: 'rgba(90,140,60,0.45)', mist: 'rgba(120,180,70,0.32)' },
+  fog: { fill: 'rgba(200,210,220,0.45)', mist: 'rgba(225,232,240,0.34)', rgb: '225,232,240', alpha: 0.34, density: 1 },
+  darkness: { fill: 'rgba(5,5,12,0.7)', mist: 'rgba(6,4,16,0.5)', rgb: '6,4,16', alpha: 0.5, density: 1.15 },
+  smoke: { fill: 'rgba(120,120,130,0.4)', mist: 'rgba(130,130,140,0.34)', rgb: '130,130,140', alpha: 0.34, density: 0.9 },
+  cloudkill: { fill: 'rgba(90,140,60,0.45)', mist: 'rgba(120,180,70,0.32)', rgb: '120,180,70', alpha: 0.32, density: 0.85 },
   web: { fill: 'rgba(220,220,230,0.35)', edge: 'rgba(240,240,250,0.6)' },
   spike_growth: { fill: 'rgba(90,110,50,0.5)', edge: 'rgba(60,80,30,0.8)' },
   ice: { fill: 'rgba(150,205,245,0.5)', edge: 'rgba(210,240,255,0.7)' },
@@ -3438,17 +3469,10 @@ function placeEffect(ctx, view, map, e, { decals, over, airs, flames }) {
     for (let y = e.y - r; y <= e.y + r; y++) {
       for (let x = e.x - r; x <= e.x + r; x++) {
         airs.push({ x, y, draw: (c) => {
-          const s = view.s, t = motionOn() ? performance.now() / 1400 : 0;
-          const cx = c.x + Math.sin(t + x * 1.9 + y) * 4 * s, cy = c.y - 12 * s, r = 30 * s;
-          // thick in the middle and gone at the rim, so puffs never show an edge
-          const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-          if (g && g.addColorStop) {
-            const thick = look.mist.replace(/[\d.]+\)$/, m => `${Math.min(1, parseFloat(m) * 1.7)})`);
-            g.addColorStop(0, thick); g.addColorStop(0.55, look.mist); g.addColorStop(1, look.mist.replace(/[\d.]+\)$/, '0)'));
-          }
-          ctx.fillStyle = g || look.mist;
-          ellipse(ctx, cx, cy, r, r * 0.8);
-          ctx.fill();
+          const t = motionOn() ? performance.now() / 1400 : 0;
+          // Three density layers make fog/smoke read as volume in the 2D view;
+          // the soft rim and height falloff avoid a hard tile-shaped edge.
+          drawMist(ctx, c, { view, color: look.rgb, alpha: look.alpha, density: look.density, time: t, seed: x * 1.9 + y });
         } });
       }
     }
@@ -4726,9 +4750,9 @@ export function handleCombatTileClick(tx, ty, button) {
               afterPlayerAction();
               const cur = currentPlayerUnit();
               if (cur && cur.hp > 0) openRadial('root');
-              const early = CS && CS.early;
-              if (CS) CS.early = null;
-              if (early && performance.now() - early.at < 350) handleCombatTileClick(early.x, early.y, 0);
+              const early = CS && (feel.inputBuffer ? (CS.input ? CS.input.consume('early', performance.now()) : CS.early) : null);
+              if (CS) { CS.early = null; if (CS.input) CS.input.clear('early'); }
+              if (early && performance.now() - early.at < COMBAT_BUFFER_MS) handleCombatTileClick(early.x, early.y, 0);
             });
           }
         }
@@ -4765,7 +4789,11 @@ export function combatScreenInputs() {
       // clicked a moment too early: remembered until the walk ends
       const r = canvas.getBoundingClientRect();
       const to = combatTileAt(e.clientX - r.left, e.clientY - r.top);
-      if (to && e.button === 0) CS.early = { ...to, at: performance.now() };
+      if (to && e.button === 0) {
+        const at = performance.now();
+        CS.early = { ...to, at };
+        if (feel.inputBuffer && CS.input) CS.input.press('early', at, { x: to.x, y: to.y });
+      }
       return;
     }
     if (e.button === 2) {
@@ -4891,8 +4919,14 @@ if (typeof window !== 'undefined') {
         cancelAutoWalk();
         if (motionOn()) {
           if (e.repeat) return; // walkStep keeps going by itself
-          G.walk.held = { key: e.key.toLowerCase(), dir };
-          if (G.walk.keyTimer) { G.walk.next = dir; return; }
+          const walk = G.walk;
+          walk.held = { key: e.key.toLowerCase(), dir };
+          if (walk.keyTimer) {
+            walk.next = dir; walk.nextAt = performance.now();
+            if (feel.inputBuffer && walk.input) walk.input.press('direction', walk.nextAt, { dir });
+            return;
+          }
+          if (walk.input) walk.input.clear('direction');
         }
         walkStep(dir);
         return;

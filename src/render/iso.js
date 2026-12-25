@@ -11,6 +11,8 @@ import { getCached, loadAsset } from './assets.js';
 import { makeCanvas, objectSprite } from './sprites.js';
 import { COMMON_PROPS } from '../data/isothemes.js';
 import { LightMap, RES, PATCH, SUN } from './light.js';
+import { pointInView, rectInView } from './culling.js';
+import { materialForTile, materialResponse } from './material.js';
 
 export const HW = 22;      // half a tile's width on screen
 export const HH = 15;      // half its height: the camera looks down at ~45°
@@ -115,6 +117,16 @@ export function pick(view, map, px, py) {
     }
   }
   return null;
+}
+
+/** Tiles whose projected centres can contribute to the current camera view. */
+export function visibleTiles(view, map, margin = 40) {
+  const out = [];
+  for (let y = 0; y < map.h; y++) for (let x = 0; x < map.w; x++) {
+    const c = project(view, x + 0.5, y + 0.5, blockZ(map, x, y));
+    if (pointInView(view, c, margin)) out.push({ x, y });
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- overlays
@@ -298,7 +310,10 @@ function drawBlock(ctx, view, map, x, y) {
   }
   hazardTop(ctx, view, map, t, x, y, z, n, u, v);
   if (map.light && t.hazard === 'water') mirrorBanks(ctx, view, map, x, y, z);
-  if (map.light) paintLight(ctx, view, map, x, y, z, n, u, v);
+  if (map.light) {
+    paintLight(ctx, view, map, x, y, z, n, u, v);
+    paintMaterial(ctx, view, map, x, y, z);
+  }
   if (wall) return;
 
   // Raised ground catches more light, one step per level.
@@ -352,7 +367,7 @@ function blockImage(tiles, view, map, x, y, z) {
   const k = y * map.w + x, t = map.grid[y][x], theme = map.theme;
   const zl = blockZ(map, x, y + 1), zr = blockZ(map, x + 1, y);
   const art = [TILES_PNG, `tiles/hazard_${t.obstacle === 'rift' ? 'lava' : t.hazard}.png`].map(p => (getCached(p) ? 1 : 0));
-  const sig = [theme.side, theme.wall.side, t.ground, t.obstacle, t.hazard, map.sight(x, y), z, zl, zr, blockZ(map, x - 1, y), blockZ(map, x, y - 1), art, map.light ? map.light.version[k] : ''].join('|');
+  const sig = [theme.side, theme.wall.side, t.ground, t.obstacle, t.hazard, t.material ? JSON.stringify(t.material) : '', map.sight(x, y), z, zl, zr, blockZ(map, x - 1, y), blockZ(map, x, y - 1), art, map.light ? map.light.version[k] : ''].join('|');
   let b = tiles.get(k);
   if (!b || b.sig !== sig) {
     stats.blocks++;
@@ -675,6 +690,28 @@ function paintLight(ctx, view, map, x, y, z, corner, u, v) {
   }
 }
 
+// A restrained 2D material glint. The response supplies energy-aware colour;
+// the radial highlight is only a screen-space approximation of a reflection.
+function paintMaterial(ctx, view, map, x, y, z) {
+  const material = materialForTile(map.grid[y][x]);
+  if (!material) return;
+  const response = materialResponse(material, map.light.sample(x + 0.5, y + 0.5));
+  const peak = Math.max(...response.glint);
+  if (peak < 0.012) return;
+  const c = project(view, x + 0.5, y + 0.5, z), radius = 24 * view.s;
+  const gradient = ctx.createRadialGradient(c.x - radius * 0.25, c.y - radius * 0.2, 0, c.x, c.y, radius);
+  if (!gradient || !gradient.addColorStop) return;
+  const rgb = response.glint.map(v => Math.round(Math.min(1, v / peak) * 255)).join();
+  gradient.addColorStop(0, `rgba(${rgb},${Math.min(0.2, peak * 0.2).toFixed(3)})`);
+  gradient.addColorStop(1, `rgba(${rgb},0)`);
+  ctx.save();
+  diamond(ctx, view, x, y, z); ctx.clip();
+  ctx.globalCompositeOperation = 'screen';
+  ctx.fillStyle = gradient;
+  ctx.fill();
+  ctx.restore();
+}
+
 // The banks behind a water tile, upside down in it.
 function mirrorBanks(ctx, view, map, x, y, z) {
   const n = project(view, x, y, z), e = project(view, x + 1, y, z), w = project(view, x, y + 1, z);
@@ -726,6 +763,8 @@ export function castShadow(ctx, view, map, img, x, y, z, w, h, foot) {
   const strength = map.light.sample(x, y).sun * map.theme.mood.shade;
   if (strength < 0.04) return;
   const c = project(view, x, y, z), s = view.s;
+  // Do not even tint/draw a shadow whose sprite cannot reach the viewport.
+  if (!rectInView(view, c.x - w * s, c.y - h * s, w * 2 * s, h * 2 * s, Math.max(w, h) * s)) return;
   // screen shift per px of height: one level up is LEVEL px, and throws the
   // shadow 1/slope tiles
   const gx = -SUN.x / SUN.slope, gy = -SUN.y / SUN.slope;
@@ -825,7 +864,7 @@ export function drawScene(ctx, view, scene) {
       const sight = map.sight(x, y);
       const c = project(view, x + 0.5, y + 0.5, z);
       const m = OVERHANG * view.s; // things on a tile off screen may still reach into it
-      if (c.x < -m || c.x > view.cw + m || c.y < -m || c.y > view.ch + m) continue;
+      if (!pointInView(view, c, m)) continue;
       const again = blocks[k] && standsBefore(map, x, y, busy), wet = mirrors && t.hazard === 'water' && sight === 'clear';
       if (again) stamp(ctx, blocks[k], ox, oy, stretch);
       if (wet) drawReflections(ctx, view, map, x, y, z, mirrors);
