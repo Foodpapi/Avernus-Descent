@@ -14,6 +14,8 @@ Figures walk, hop up ledges, wind up, lunge, flinch and fall. Blocks, scenery an
 
 The **⚙** button (top right) sets effects to Full, Light (movement only) or Off, switches shake and vibration, and shows frame times. A system-wide "reduce motion" setting starts the game with effects off.
 
+The same panel now includes **Auto/100%/75%/50% render scaling**, **Auto/Smooth/Pixel sprite filtering**, optional **motion blur**, **Natural/Warm/Cool/Vivid colour LUTs**, and **SDR/ACES/Reinhard tone mapping**. Foot planting, root motion, input buffering and HRTF spatial audio can also be adjusted. Hazard tiles and optional `tile.material` metadata get a lightweight energy-aware 2D material response. These are Canvas 2D techniques; true ray tracing, GPU compute, vendor upscalers and HDR display output are not emulated. See **[FEATURE_AUDIT.md](FEATURE_AUDIT.md)** for the complete applicable/not-applicable list.
+
 ## Core Loop
 
 1. **Forge your hero** — pick a race and one of the **12 core 5e classes** (with subclasses), assign standard-array ability scores, name them.
@@ -116,6 +118,7 @@ The complete drop-list with every filename lives in **`assets/sounds/README.md`*
 
 ```
 index.html, style.css   — shell + dark-fantasy UI theme
+FEATURE_AUDIT.md        — 2D applicability audit for the requested engine features
 src/
   rng.js                — seeded RNG utilities
   data/                 — races, 12 classes, ~90 spells, bestiary, items, locations, shop
@@ -127,9 +130,15 @@ src/
     ai.js               — enemy AI: breath weapons, focus fire, kiting, powers
   game/run.js           — runs, floors, loot, hub shop, persistence
   game/audio.js         — Web Audio engine: SFX, crossfading music, mute, volumes
+  game/input.js         — expiring input buffer and interaction grace helpers
   game/walk.js          — walkable-scene state machine (hub/camp/town)
   data/sounds.js        — sound registry: all 242 slots + fallback chains
   render/sprites.js     — procedural pixel-art tiles & unit sprites (no assets)
+  render/post.js        — optional temporal blur + RGB LUT colour grading
+  render/color.js       — SDR tone curves and colour LUT generation
+  render/atmosphere.js  — layered height-density fog
+  render/culling.js     — view-frustum / shadow culling helpers
+  render/material.js    — energy-aware 2D material response and tile metadata
   ui.js                 — every screen + combat HUD
   main.js               — boot
 tools/

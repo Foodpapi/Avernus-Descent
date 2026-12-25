@@ -2,6 +2,33 @@
 const HIP = 0.3, WAIST = 0.52, NECK = 0.74;
 
 /**
+ * General two-bone IK in a 2D plane. `bend` chooses the elbow/knee side.
+ * The returned joint is measured in the same coordinate space as root/target.
+ * This is also useful for arms, tails and other paper-doll control chains.
+ */
+export function solveTwoBone(root, target, lengthA, lengthB, bend = 1) {
+  const dx = target.x - root.x, dy = target.y - root.y;
+  const raw = Math.hypot(dx, dy) || 1;
+  const d = Math.max(Math.abs(lengthA - lengthB) + 0.0001, Math.min(raw, lengthA + lengthB - 0.0001));
+  const along = (lengthA * lengthA - lengthB * lengthB + d * d) / (2 * d);
+  const across = Math.sqrt(Math.max(0, lengthA * lengthA - along * along));
+  const ux = dx / raw, uy = dy / raw;
+  return { x: root.x + ux * along - uy * across * bend, y: root.y + uy * along + ux * across * bend };
+}
+
+/** Catmull–Rom sample for spline IK / hair and other curve-driven controls. */
+export function sampleSpline(points, t) {
+  if (!points || points.length === 0) return { x: 0, y: 0 };
+  if (points.length === 1) return { ...points[0] };
+  const p = Math.max(0, Math.min(1, t)) * (points.length - 1);
+  const i = Math.min(points.length - 2, Math.floor(p)), u = p - i;
+  const at = (k) => points[Math.max(0, Math.min(points.length - 1, k))];
+  const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+  const curve = (a, b, c, d) => 0.5 * ((2 * b) + (-a + c) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (-a + 3 * b - 3 * c + d) * u * u * u);
+  return { x: curve(p0.x, p1.x, p2.x, p3.x), y: curve(p0.y, p1.y, p2.y, p3.y) };
+}
+
+/**
  * Two-bone IK: where the knee goes when the foot is `lift` up and `fwd` across
  * from under the hip. Bones are equal and just longer than half the leg.
  * @returns {{x:number,y:number}} knee, measured from the ground under the hip

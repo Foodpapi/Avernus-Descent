@@ -21,7 +21,7 @@ import {
   footstepsForLocation,
 } from '../data/sounds.js';
 
-import { WINDUP, motionOn } from './feel.js';
+import { WINDUP, motionOn, feel } from './feel.js';
 import { impulse } from './acoustics.js';
 
 const VOL_DEFAULTS = { master: 0.9, sfx: 0.8, music: 0.5, ambience: 0.4 };
@@ -197,7 +197,8 @@ export function act(src, dst, flight) {
 /** @param {?{locate:Function, room:string}} s how the current scene sounds */
 export function setSpace(s) {
   space = s;
-  useRoom(s && s.room);
+  // A room may be a fixed scene name or a function for per-tile reverb zones.
+  useRoom(typeof (s && s.room) === 'function' ? s.room.default : s && s.room);
 }
 
 function useRoom(name) {
@@ -241,7 +242,26 @@ function placeSound(input, heard, ch, nodes) {
     send.gain.value = heard.wet;
     last.connect(send).connect(reverbIn);
   }
-  if (ctx.createStereoPanner) {
+  const spatial = heard.hrtf !== false && feel.hrtf !== false;
+  if (spatial && ctx.createPanner) {
+    // HRTF gives elevation/front-back cues where the browser supports it.
+    // Distance and wall attenuation are already in `heard.gain`/cutoff, so
+    // disable the panner's own distance model to avoid applying them twice.
+    const p = add(ctx.createPanner());
+    p.panningModel = 'HRTF';
+    p.distanceModel = 'linear';
+    p.refDistance = 1;
+    p.maxDistance = 1;
+    p.rolloffFactor = 0;
+    const x = Number.isFinite(heard.x) ? heard.x : heard.pan || 0;
+    const y = Number.isFinite(heard.y) ? heard.y : 0;
+    // The default Web Audio listener looks down -Z; keep sources in front.
+    const z = Number.isFinite(heard.z) ? -Math.abs(heard.z) : -1;
+    if (p.positionX && p.positionY && p.positionZ) {
+      p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z;
+    } else if (p.setPosition) p.setPosition(x, y, z);
+    last = last.connect(p);
+  } else if (ctx.createStereoPanner) {
     const p = add(ctx.createStereoPanner());
     p.pan.value = heard.pan;
     last = last.connect(p);
@@ -282,6 +302,9 @@ export function play(candidates, opts = {}) {
     const lands = !!cue.dst && LANDS.test(key);
     delay += lands ? cue.lag : cue.start;
     if (space) heard = space.locate(lands ? cue.dst : cue.src);
+    // A source in another room gets that room's impulse response. The scene's
+    // normal room remains the fallback when a tile has no explicit zone.
+    if (heard && heard.room && (!room || room.name !== heard.room)) useRoom(heard.room);
   }
 
   resolveCandidates(list).then(buf => {
