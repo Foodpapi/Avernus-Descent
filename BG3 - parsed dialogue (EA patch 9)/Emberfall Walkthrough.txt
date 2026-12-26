@@ -1,0 +1,533 @@
+================================================================================
+                     EMBERFALL 3 - COMPLETE WALKTHROUGH
+                       Prologue to Epilogue  |  SPOILERS
+================================================================================
+
+CONTENTS
+  0. Before You Start
+  1. Prologue: The Voidcrawler
+  2. Act 1: Wilderness
+  3. Act 1: The Underdark and Anvilforge
+  4. Act 1: Mountain Pass and Aetherhold
+  5. Act 2: The Gloam-Cursed Lands
+  6. Act 3: Brackenford and Drake's Crossing
+  7. Act 3: The Lower City
+  8. The Endgame
+  9. Companion Quest Summary
+ 10. Missables Checklist
+
+This guide covers the main path and the major side content. It does not list
+every item, container or conversation. Outcomes can vary with your choices,
+origin character, dice rolls and game version.
+
+================================================================================
+0. BEFORE YOU START
+================================================================================
+
+DIFFICULTY
+  Explorer   - Story focus.
+  Balanced   - The standard experience.
+  Tactician  - Smarter, tougher enemies.
+  Honour     - One save, extra boss mechanics. Not for a first run.
+
+CHARACTER
+  - Any class works. A high-Charisma character (Bard, Paladin, Sorcerer,
+    Warlock) makes conversations much easier.
+  - The Dark Urge is a custom-origin story with its own violent plot. It is
+    often recommended for a second playthrough.
+  - Level cap is 12.
+
+A BALANCED PARTY
+  One frontliner, one healer/support, one caster, one skill expert (locks and
+  traps). Example: Kae'zra, Nyxara, Mordain, Vaelis.
+
+CORE HABITS
+  - Quicksave often.
+  - Take high ground. Shoving enemies off ledges ends fights quickly.
+  - Long rest regularly. Many companion scenes only happen at camp. Some urgent
+    quests, though, get worse if you rest (burning buildings, trapped people).
+  - Talk to everyone at camp after major events.
+  - Carry Speak with Animals and Speak with Dead.
+  - Cairn lets you respec for a small gold fee.
+  - Non-lethal damage (toggle in Passives) knocks enemies out instead.
+
+================================================================================
+1. PROLOGUE: THE VOIDCRAWLER
+================================================================================
+
+1. Leave the pod room. In the next area, find the talking brain ("Us") in a
+   dead man's skull. Free it carefully for a temporary ally.
+2. Meet Kae'zra and fight the imps.
+3. Nyxara is trapped in a pod. Find the rune nearby and use the console to
+   release her. She survives the crash even if you don't.
+4. On the bridge, your goal is the TRANSPONDER. You have a turn limit. Do not
+   try to kill everything.
+
+  OPTIONAL: Commander Drazh carries the Emberbrand Blade, a strong early
+  greatsword. Help the mind flayer fight him, weaken him, disarm him if you
+  can, and grab the sword before you touch the transponder.
+
+================================================================================
+2. ACT 1: WILDERNESS
+================================================================================
+Suggested levels: 1-5
+
+--- 2.1 SHATTERED SHORE ---------------------------------------------------------
+  - Recruit NYXARA on the beach.
+  - Recruit VAELIS near the wreckage up the path.
+  - Recruit MORDAIN by pulling him out of the unstable portal.
+  - Unlock the waypoint.
+
+--- 2.2 OVERGROWN RUINS AND MOSSY CRYPT ----------------------------------------
+  - Bandits are looting the ruin entrance. Talk or fight.
+  - Inside, disarm the traps and open the way to the crypt.
+  - The skeletons rise when you approach the sarcophagus room. Take their
+    weapons away or strike first.
+  - Open the sarcophagus to meet CAIRN. He moves to your camp and handles
+    revivals, respecs and hirelings.
+
+--- 2.3 THE ROAD TO THE ENCLAVE -------------------------------------------------
+  - Recruit KAE'ZRA from the cage trap, north of the beach.
+  - At the Druid Enclave gate, help fight off the goblins. Get archers on high
+    ground.
+
+--- 2.4 VERDANT ENCLAVE ---------------------------------------------------------
+The druids plan a ritual that will seal the grove and throw out the tiefling
+refugees. The healer you need, Faelan, is missing at the goblin camp.
+
+  People to see:
+  - Draveth: leader of the tieflings. Main quest hook.
+  - Talen: at the training area. Recruit him.
+  - Kaelith: acting First Druid. Intervene to save the child Arden.
+  - Nira: offers information on the tadpole. Be careful with what she hands
+    you.
+  - Doran: smith. Important for Korra.
+  - Auntie Maren: trader. She is not what she seems.
+
+  KAELITH EVIDENCE (optional but worthwhile): search her chest and follow the
+  clue to a hidden letter in the swamp. It exposes the Gloam Druids and lets
+  you confront her. You may be able to talk her back to her senses.
+
+--- 2.5 OWLBEAR CAVE ----------------------------------------------------------
+  - The mother owlbear can be talked down if you back away.
+  - If you fight, the cub may later turn up at the goblin camp and eventually
+    join your camp.
+  - Search around the Lunaran statue for loot.
+
+--- 2.6 WITHERFALL HAMLET ------------------------------------------------------
+  - Clear the goblins. Deal with the ogre trio; you can hire them.
+  - Search the apothecary's cellar for the Necromancy of Thay. The gem that
+    opens the book is in the spider caves under the village well.
+  - Find the Hushwood Bark in the Underdark later for the smithy's masterwork
+    weapon quest.
+
+  SPIDER LAIR BOSS (Phase Spider Matriarch): destroy egg sacs before the fight,
+  and break the web bridges under her for fall damage.
+
+--- 2.7 SUNLIT WETLANDS: THE HAG ----------------------------------------------
+Auntie Maren is a hag holding a pregnant woman, Mirelle.
+
+  - Follow her to the tea house, pass through the illusory fireplace, and get
+    past the masked servants (knock them out if you want to spare them).
+  - In the fight, she makes duplicates. Area damage and Magic Missile reveal the
+    real one.
+  - At low health she offers a deal. Accepting it can get you Hag's Hair
+    (a permanent +1 to an ability score) while also freeing Mirelle.
+
+--- 2.8 WANDERER'S ROAD AND CINDERREST -----------------------------------------
+  - GNOLLS: rescue the Nightcartel survivors at the cave. You can turn the gnoll
+    leader against her pack.
+  - CINDERREST is on fire. Do not long rest once you see it. Rescue
+    Counsellor Farrow and learn that Duke Ashvale was taken.
+  - NIGHTCARTEL HIDEOUT: deliver (or open) the mysterious cargo. Your choice
+    affects the faction's attitude.
+
+--- 2.9 KORRA ---------------------------------------------------------------
+  - Talen is hunting a "devil." Find KORRA by the river, southeast of the
+    Wanderer's Road.
+  - The "paladins of Tarvok" at the toll house are not real paladins. Side with
+    Korra and deal with them to recruit her.
+  - Sparing her has consequences for Talen from his patron, Vexia.
+  - Give Doran Infernal Iron to cool Korra's engine so she can be touched.
+
+--- 2.10 THE GOBLIN CAMP ------------------------------------------------------
+Objective: find Faelan and deal with the three leaders.
+
+  Entry: talk your way in, especially with the tadpole's powers.
+
+  - Quill is a prisoner here. Free him. At camp he can offer a very unusual
+    "surgery" that grants the See Invisibility eye.
+  - FAELAN is in bear form at the worg pens. Free him.
+
+  THE THREE LEADERS
+  1. Priestess Grask   - Let her lead you somewhere private and kill her quietly.
+  2. Drogath Razka    - Fight from the rafters. Drop hanging objects and use
+                       the spider pit.
+  3. Vindra        - On the balcony/bridge area. Shove her guards. To be able
+                       to recruit her later, KNOCK HER OUT with non-lethal
+                       damage instead of killing her.
+
+  Tip: kill leaders one at a time and avoid the war drums, which alert the
+  whole camp.
+
+  EVIL PATH: ally with Vindra and raid the Enclave. This gets you Vindra but
+  loses Korra, Talen and Faelan and destroys much later content.
+
+  After the good path, return to the Enclave and celebrate at camp. FAELAN becomes
+  available. He joins fully in Act 2.
+
+================================================================================
+3. ACT 1: THE UNDERDARK AND ANVILFORGE
+================================================================================
+Suggested levels: 4-5. Optional but highly recommended.
+
+ENTRANCES
+  - Behind the moon puzzle in the Defiled Temple (goblin camp).
+  - Through the spider lair under the Witherfall Hamlet.
+
+THINGS TO DO
+  - LUNARAN OUTPOST: loot and a gateway into the wider cavern.
+  - MINOTAURS: use range and height.
+  - BULETTE: it burrows. Spread out.
+  - ARCANE TOWER: power it with Hushwood Blooms to move the elevator between
+    floors. Good loot and a helpful automaton story.
+  - MYCONID COLONY: meet Sovereign Sporel. Help with the duergar. Gorm will later
+    ask you to turn on Sporel; decide carefully.
+  - Collect the Hushwood Bark.
+  - Take the boat from the duergar docks to Anvilforge.
+
+ANVILFORGE
+  - KORDHAN is trapped behind rubble. Use explosives or the gnomes' work to free
+    him. This is time-sensitive; resting too often kills him.
+  - Choose between Kordhan and the deep gnomes. Freeing and protecting the gnomes
+    helps you later in Act 2.
+
+  THE ADAMANTINE FORGE
+  1. Find a mould (several exist around the area).
+  2. Mine Mithral Ore.
+  3. Put the mould and ore in the forge and operate it.
+  4. Adamantine armour and weapons are among the best early gear.
+
+  BOSS: VOLKAR
+  - He is highly resistant unless superheated. Flood the platform with lava to
+    make him vulnerable.
+  - Bludgeoning damage works best.
+  - You can also bait him under the forge hammer and drop it on him.
+
+  Leave via the elevator to the Gloam-Cursed Lands, or go back and take the
+  Mountain Pass first. Doing the Pass first is recommended.
+
+================================================================================
+4. ACT 1: MOUNTAIN PASS AND AETHERHOLD
+================================================================================
+Suggested level: 5
+
+WARNING: Moving into Act 2 closes off much of Act 1. Finish quests first.
+
+  - Meet the aetherian patrol. Kae'zra wants to find the aetherhall to be "cured."
+  - DAWNSPIRE MONASTERY: solve the puzzles, collect the ceremonial weapons and
+    look for the Sunwarden's Crest.
+  - AETHERHALL: the soulforge "cure" is a trap. Resisting it can give you a reward.
+    Be ready with saving throw bonuses.
+  - You meet the Inquisitor and Queen Saevith. Refusing or defying her leads to
+    hard fights. Save first.
+
+  BLOOD OF SOLARETH (legendary mace)
+  - Place the ceremonial weapons to open the secret way beneath the monastery.
+  - BEFORE lifting the mace, put the Sunwarden's Crest in its matching slot.
+    Otherwise the trap destroys the monastery and likely your party.
+
+================================================================================
+5. ACT 2: THE GLOAM-CURSED LANDS
+================================================================================
+Suggested levels: 6-9
+
+THE CURSE
+  Darkness outside lit areas drains you. Use torches at first, then get a
+  Gloamlantern or the Pixie's blessing.
+
+--- 5.1 LAST EMBER INN --------------------------------------------------------
+  - Meet the Greycloaks, led by TESSALY.
+  - Speak with ISOLDE, whose magic protects the inn. An attack begins almost
+    immediately. KEEP ISOLDE ALIVE. If she falls, the inn is lost along with
+    many of its people.
+  - Rest, buy supplies and talk to the refugees.
+
+--- 5.2 THE GLOAMLANTERN -------------------------------------------------------
+  - Join the Greycloak ambush on the Dominionist convoy led by the drider Vex'nir.
+  - Take the lantern. Freeing the pixie inside earns a blessing that protects
+    the party without carrying the lantern.
+
+--- 5.3 SIDE AREAS ------------------------------------------------------------
+  MORROWMERE TOWN
+  - Toll House: Orvella Draeven. Talking and persuasion can spare you much of
+    the fight.
+  - Dimming Moon tavern: Thadrick Draeven. Drink with him and keep your story
+    straight. Passing checks can end him without a standard fight.
+  - House of Mending: Vareth Draeven. You can turn his nurses against him with
+    words. Find ARDYN CALDOR here; he matters for the curse.
+
+  LIFTING THE CURSE (Faelan)
+  - Bring Ardyn Caldor's lute to him at the inn to wake him.
+  - Follow Faelan to the lake and protect the portal while he is inside.
+  - Then find Thanel's other half, Olven, and reunite them.
+  - Do this BEFORE the end of Act 2.
+
+--- 5.4 DUSKRISE SPIRE -------------------------------------------------------
+You can walk in as a "Sworn Soul."
+
+  - Meet Maldrec Draeven, Zarral and Zaroth.
+  - Free the prisoners in the dungeon (tieflings and gnomes). Plan the escape
+    route by boat first.
+  - If you knocked out Vindra, rescue her here to recruit her.
+  - Do your shopping and exploring before the final assault.
+
+--- 5.5 GAUNTLET OF NYXA ------------------------------------------------------
+Found through the mausoleum near the Draeven family grounds.
+
+  - Complete the Trials: Soft-Step (stealth), Self-Same (mirror fight) and
+    Faith-Leap (invisible path).
+  - Collect the Umbral Gems to use the elevator down.
+  - Zaroth asks you to help him. You can use him, then betray him.
+  - KHARGUL: Vesperin wants this devil dead in exchange for reading Vaelis's
+    scars. You can fight him or talk him into destroying himself.
+  - Get the Spear of Night for Nyxara's story.
+
+  SELF-SAME TRIAL TIP: enter with fewer people or strip strong buffs/gear from
+  the person being copied.
+
+--- 5.6 THE MOONCHORD ---------------------------------------------------------
+In the Gloamrealm you find Dame Aelith, the source of Maldrec's immortality.
+
+  Nyxara must choose whether to kill or spare her.
+  - SPARE (let Nyxara decide well, or persuade her): Aelith becomes an ally,
+    Nyxara turns from Nyxa, and Last Ember stays protected.
+  - KILL: Nyxara embraces Nyxa, Last Ember falls, and you lose many allies.
+
+--- 5.7 ASSAULT ON DUSKRISE ---------------------------------------------------
+  This is a point of no return. Finish everything first.
+
+  1. Fight through the tower with your allies.
+  2. Fight Maldrec on the roof. He retreats below.
+  3. Descend into the MIND FLAYER COLONY. Explore; rescue what you can.
+  4. Find Vexia in a pod. Freeing her matters for Talen.
+  5. Confront Maldrec at the brain.
+
+  BOSS: MALDREC / APOSTLE OF VHAROS
+  - You may persuade Maldrec to end his own life before the second phase.
+    This does not skip the Apostle.
+  - Free Aelith early; she hits very hard.
+  - Kill the necromites before the Apostle consumes them to heal.
+  - Radiant damage is useful. Keep your party spread out.
+
+  Reward: the first NULLSTONE.
+
+================================================================================
+6. ACT 3: BRACKENFORD AND DRAKE'S CROSSING
+================================================================================
+Suggested levels: 9-10
+
+THE THREE POWERS
+  - Varen (Kaevos): has a Nullstone and rules through the Iron Watch.
+  - Vhessa (Morvath): has a Nullstone and kidnaps someone from your camp.
+  - The Elder Mind: the final target.
+
+  - Brackenford: explore the refugee camp, the Open Hand temple murder and the
+    CIRCUS. A clown is not what he appears to be.
+  - Drake's Crossing: visit Siren's Rest. Vesperin offers a contract for the
+    Aurelian Hammer. You do not need to sign: you can steal it later.
+  - DRAKE'S ROCK: attend Varen's coronation. He proposes an alliance. You can
+    accept for now and decide later. Avoid attacking him here; it is very
+    difficult.
+
+================================================================================
+7. ACT 3: THE LOWER CITY
+================================================================================
+Suggested levels: 10-12. Recommended order below.
+
+--- 7.1 EARLY TASKS -----------------------------------------------------------
+  - Set up at Evensong Tavern.
+  - Visit Mystic Emporium (Mordain, Lorvus).
+  - Investigate the newspaper, the Guildhall and the sewers.
+  - Visit Tessaly's home for her storyline and Torgar.
+
+--- 7.2 TORGAR (Tessaly) -------------------------------------------------------
+  - Follow the trail of the "Stone Warden" to the Vaultspire.
+  - Use NON-LETHAL damage on Torgar, then cleanse him. You gain a companion.
+
+--- 7.3 MYSTIC EMPORIUM ----------------------------------------------------
+  - Enter the vault beneath the shop. Solve the doors to find the Annals of
+    Kaelor (Mordain's quest).
+  - LORVUS wants Aelith. Side with her for a tough but rewarding fight.
+    Silence him or break his concentration, and deal with his elementals.
+
+--- 7.4 MALACHAR (Vaelis) ----------------------------------------------------
+  - Gather clues, then enter Malachar's palace and descend to the dungeons.
+  - Malachar plans a ritual using seven thousand souls.
+  - Free Vaelis from the ritual circle early. Sunlight and radiant damage
+    help greatly. Daylight and Turn Undead are useful.
+  - Choice: Vaelis ASCENDS (sacrificing the spawn) or refuses. Persuade him to
+    refuse for the more humane ending.
+
+--- 7.5 HOUSE OF SORROW (Nyxara) ------------------------------------------
+  - Confront Vessia Duvane at the Nyxan cloister.
+  - Find Nyxara's parents. The final choice pits their lives against her
+    curse. There is no painless answer.
+
+--- 7.6 HOUSE OF REFUGE (Aurelian Hammer) -----------------------------------------
+  - Buy entry from Veska at the Fiend's Toll. You can find the ritual items
+    there.
+  - Sneak through the house, free Hope, take the hammer and any contracts you
+    need (including Vaelis/Talen-related leverage where applicable).
+
+  BOSS: VESPERIN
+  - Destroy the soul pillars first; they empower him.
+  - Keep Hope alive; her support is strong.
+  - Radiant damage and control on his minions help. Bring healing and Elixirs.
+
+  This is one of the best optional fights and rewards excellent gear.
+
+--- 7.7 THE IRON HOLD AND IRON WATCH ---------------------------------------
+  Varen holds hostages. Do these together and carefully.
+
+  IRON WATCH FOUNDRY
+  - Free the Forgeborns' families first so the engineers will side with you.
+  - Destroy the foundry core to shut down the Watch.
+
+  IRON HOLD (underwater prison)
+  - Take the submersible. You have a strict turn limit.
+  - Use Dash, Misty Step, Haste and Longstrider. Split the party to open cells.
+  - Save Duke Ashvale (Talen's father) and as many prisoners as possible.
+
+  Destroying the foundry usually makes Varen much easier to fight.
+
+--- 7.8 AUREX (Talen) ----------------------------------------------------------
+  - Follow the Drake's Deep beneath Drake's Rock and pass its trials.
+  - Fight the undead dragon AUREX.
+  - Watch for his charged lightning attack; get behind cover or Globe of
+    Invulnerability.
+  - You learn the Envoy's identity: he was once Emberon.
+
+--- 7.9 VHESSA AND THE TEMPLE OF MORVATH ------------------------------------------
+  - Investigate the murders, beginning with Dolor's victims and the clues at
+    Candulhallow's Tombstones.
+  - Enter the DREAD TRIBUNAL (Dravok). Get the Amulet of Morvath by offering
+    the required token, or by fighting.
+  - Use the amulet to reach the Temple of Morvath.
+
+  BOSS: VHESSA
+  - You can duel her one-on-one (easier with a strong melee or control build),
+    or fight with the whole party.
+  - Her Unstoppable stacks reduce damage. Strip them with many small hits, such
+    as Magic Missile.
+  - Save your kidnapped companion.
+
+  Reward: the second NULLSTONE.
+
+--- 7.10 VAREN --------------------------------------------------------------
+  - Fight him at the top of Drake's Rock.
+  - Disarm or avoid the traps. Attack from range, and watch for explosives.
+
+  Reward: the third NULLSTONE.
+
+--- 7.11 OTHER WORTHWHILE QUESTS ----------------------------------------------
+  - Maren returns. Finish her for good if you like.
+  - The missing letters and Talen/Farrow follow-ups.
+  - The Kaldari and Vaelis's past.
+  - Korra's confrontation with Varen.
+  - The Lady Jannath and Carm family hauntings for extra gear.
+
+================================================================================
+8. THE ENDGAME
+================================================================================
+
+POINT OF NO RETURN
+  Once you have all three stones and head into the sewers toward the brain,
+  finish all side quests first.
+
+PREPARE
+  - Long rest and use elixirs.
+  - Stock Speed Potions, scrolls, and arrows of dragon/brain slaying if found.
+  - Collect your allies: completed quests let you summon them in the final
+    battle.
+
+THE KEY CHOICE
+  The Envoy or AUREL.
+  - SIDE WITH THE ENVOY: he handles the illithid side. Aurel is consumed.
+  - FREE AUREL (needs the Aurelian Hammer): the Envoy leaves and joins the
+    brain. Someone must become a mind flayer: you, Aurel or (in some cases)
+    Korra.
+
+FINAL BATTLE
+  1. MIND STEM APPROACH: push forward. Do not waste time killing everything.
+  2. UPPER CITY / HIGH CITADEL: call allies to hold enemies off.
+  3. CLIMB THE STEM: use jumping, flight and Misty Step.
+  4. ATOP THE BRAIN: a mind flayer in your party must cast Kaelor' Compulsion
+     using the Nullstones. Protect the caster.
+  5. Destroy the weakened Voidbrain within the time limit.
+
+ENDING OPTIONS
+  - DESTROY the brain (the heroic ending).
+  - CONTROL the brain (domination endings, including Dark Urge variants).
+
+After the credits, the epilogue reunion shows where your companions ended up.
+
+================================================================================
+9. COMPANION QUEST SUMMARY
+================================================================================
+
+NYXARA - Spare Aelith (Act 2), then resolve the House of Sorrow (Act 3).
+VAELIS    - Learn about the scars (Act 2), face Malachar (Act 3).
+MORDAIN        - Manage the orb, decide about Veyra and the Crown, find the
+              Annals of Kaelor.
+KAE'ZRA     - Aetherhall (Act 1), meet Korvus, decide Aurel's fate.
+TALEN        - Korra (Act 1), Vexia (Act 2), save his father and Aurex
+              (Act 3). Choose whether to break the pact.
+KORRA     - Infernal Iron upgrades, then Varen. Her engine cannot be fully
+              fixed; going to Avernus is one way she can survive.
+FAELAN      - Lift the shadow curse (Act 2).
+VINDRA    - Knock out in Act 1, rescue in Act 2 (or take the raid path).
+TESSALY     - Survives Act 2, joins, then the Torgar quest.
+TORGAR       - Recruit in Act 3.
+
+ROMANCE: raise approval, talk at camp and respond honestly. Key scenes occur
+around the Act 1 celebration and during long rests later on.
+
+================================================================================
+10. MISSABLES CHECKLIST
+================================================================================
+
+ACT 1
+  [ ] Emberbrand Blade (prologue)
+  [ ] All companions recruited, including Korra
+  [ ] Cairn found
+  [ ] Quill rescued
+  [ ] Hag dealt with / Hag's Hair
+  [ ] Cinderrest rescue
+  [ ] Doran helped and Infernal Iron delivered
+  [ ] Adamantine gear forged
+  [ ] Blood of Solareth
+  [ ] Deep gnomes saved
+
+ACT 2
+  [ ] Isolde protected
+  [ ] Pixie's blessing
+  [ ] Prisoners freed from Duskrise
+  [ ] Vindra rescued (if knocked out)
+  [ ] Shadow curse lifted
+  [ ] Khargul resolved
+  [ ] Moonchord decision
+  [ ] Vexia freed
+
+ACT 3
+  [ ] Torgar
+  [ ] Vaelis, Nyxara, Mordain, Talen and Korra quests
+  [ ] Aurelian Hammer
+  [ ] Iron Hold prisoners
+  [ ] Iron Watch destroyed
+  [ ] Aurex
+  [ ] All three Nullstones
+
+================================================================================
+                               END OF WALKTHROUGH
+================================================================================

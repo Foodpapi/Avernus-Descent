@@ -921,3 +921,17 @@ check_hd appearance_test` + `headless.js`.
 - `tools/story_test.mjs`: overworld tests plus a full-campaign walkthrough to the ending.
 
 **Known gap:** the story-only bestiary (54 entries) has no `assets/units/monster_*.png`, so those enemies show as procedural sprites on the map and in battle.
+
+## 2026-12-26 — BG3 names reverted; Story Mode aligned to walkthrough path (`?v=76`)
+
+**Request:** Revert the Emberfall/original-name pass back to BG3 names, then make Story Mode follow the BG3 walkthrough as the exact way to beat the game (while keeping the interactive isometric RPG format).
+
+**What changed:**
+- Reverted the rename pass across story data/source/UI/tests/docs and restored the corpus path/names to `BG3 - parsed dialogue (EA patch 9)` (including `Baldurs Gate 3 Walkthrough.txt`). Restored the original `tools/gen_story_dialogue.mjs` and regenerated `src/data/story_dialogue.js` with BG3 names (counts preserved: 94 dialogue scenes / 67 banters / 430 speakers). `STORY_RENAME_MAP.json` / `tools/story_rename.mjs` remain as history/artifacts.
+- Reworked `src/data/story_world.js` to match the walkthrough structure/order (Prologue → Act 1 Wilderness → Underdark/Grymforge → Mountain Pass/Creche → Act 2 Shadow-Cursed Lands → Act 3 Rivington/Wyrm's Crossing/Lower City → Endgame). Kept the walkable isometric overworld and existing scene IDs; added a `WALKTHROUGH` export containing the canonical main-path steps from the walkthrough.
+- Updated `src/ui_story.js` with a `Walkthrough (W)` panel (and prompt/key hint) so the walkthrough is shown in-game as the canonical route; gameplay remains walk-to/interact/fight isometric RPG, not a text-only click-through.
+- Fixed a regression from the world edit (missing `SCENE_CAST` markers for several Act 3/endgame scenes) caught by `story_test.mjs`.
+
+**Verification:** `node tools/story_test.mjs` pass. `npm test` pass (full battery, including STORY TEST OK). `node tools/build.js` pass. Cache stamp bumped `?v=75` -> `?v=76`.
+
+**Hard refresh:** Ctrl+Shift+R (`?v=76`).

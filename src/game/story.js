@@ -1,4 +1,4 @@
-// Story Mode engine: the Emberfall campaign state machine, party roster, skill
+// Story Mode engine: the Baldur's Gate campaign state machine, party roster, skill
 // checks, rewards, level-ups, rest and save/load. Kept separate from the
 // Descent run/meta save so both modes can coexist in the same browser.
 
@@ -218,7 +218,7 @@ export function toggleStoryActive(story, charId) {
 
 export function recruitCompanion(story, id, opts = {}) {
   if (!story || !COMPANION_DEFS[id]) return { ok: false };
-  // An origin hero already *is* that companion (e.g. playing Nyxara's
+  // An origin hero already *is* that companion (e.g. playing Shadowheart's
   // origin) — never add a duplicate sheet when the story later "recruits" them.
   const existing = story.roster.find(c => c.storyOrigin === id);
   if (existing) {

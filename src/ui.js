@@ -5667,7 +5667,7 @@ export function defeatScreen() {
 }
 
 // ============================== STORY MODE ==============================
-// Full Emberfall campaign layered on the same 5e combat engine. The
+// Full Baldur's Gate campaign layered on the same 5e combat engine. The
 // title screen offers Descent Mode (the original roguelike) or Story Mode.
 
 function ensureStory() {
@@ -5700,8 +5700,8 @@ export function showModeChooser() {
   const story = div('mode-card mode-story');
   story.appendChild(h('div', 'mode-emoji', '📖'));
   story.appendChild(h('div', 'mode-title', 'Story Mode'));
-  story.appendChild(h('div', 'mode-sub', "The Emberfall Campaign"));
-  story.appendChild(h('p', 'mode-desc', "A full RPG across the Emberfall campaign: explore 36 areas, talk to the people in them, roll for your choices, loot, trade, make camp and fight 48 story battles with ten recruitable companions. No permadeath."));
+  story.appendChild(h('div', 'mode-sub', "The Baldur's Gate Campaign"));
+  story.appendChild(h('p', 'mode-desc', "A full RPG across the Baldur's Gate campaign: explore 36 areas, talk to the people in them, roll for your choices, loot, trade, make camp and fight 48 story battles with ten recruitable companions. No permadeath."));
   story.appendChild(btn('📖 Story Mode', () => {
     modeChosen = true;
     overlay.remove();
@@ -5760,7 +5760,7 @@ export function storyOriginScreen() {
   const root = div('screen-center story-origin');
   root.appendChild(h('div', 'story-kicker', 'A NEW CAMPAIGN'));
   root.appendChild(h('h2', 'accent story-origin-title', '📖 Story Mode — Choose Your Origin'));
-  root.appendChild(h('p', 'center muted story-origin-lead', "Wake on the voidcrawler with a mind flayer tadpole behind your eye. Choose who you were before the sky fell — or forge a custom hero (Rook)."));
+  root.appendChild(h('p', 'center muted story-origin-lead', "Wake on the nautiloid with a mind flayer tadpole behind your eye. Choose who you were before the sky fell — or forge a custom hero (Tav)."));
   const badges = div('story-origin-stats');
   for (const t of ['129 chapters', '94 dialogue scenes', '48 battles', '7 acts', '10 companions']) {
     badges.appendChild(h('span', 'badge', t));

@@ -119,6 +119,32 @@ function rewardLines(a) {
   return out;
 }
 
+function walkthroughMenu() {
+  const s = S.story;
+  const scene = Story.currentStoryScene(s);
+  const actId = scene?.act || 'prologue';
+  const panel = div('overlay-content rpg-menu rpg-menu-wide');
+  panel.appendChild(h('h2', 'accent', 'Walkthrough'));
+  panel.appendChild(h('p', 'center muted', 'Follow this path to beat the game. Side content is marked optional, but the main steps below are the canonical route.'));
+  const wrap = div('rpg-walkthrough');
+  for (const section of (WALKTHROUGH || [])) {
+    const sec = div('rpg-walk-sec' + (section.act && String(section.act).toLowerCase().includes(String(actId).replace('act1_underdark','act 1').replace('act1_creche','act 1').replace('act2','act 2').replace('act3','act 3').replace('prologue','prologue')) ? ' current' : ''));
+    sec.appendChild(h('h3', '', section.act));
+    const ol = document.createElement('ol');
+    ol.className = 'rpg-walk-list';
+    for (const step of section.steps) {
+      const li = document.createElement('li');
+      li.textContent = step;
+      ol.appendChild(li);
+    }
+    sec.appendChild(ol);
+    wrap.appendChild(sec);
+  }
+  panel.appendChild(wrap);
+  panel.appendChild(div('rpg-actions', btn('Close', closeOverlay, 'primary'), btn('🧭 Go to objective', () => { closeOverlay(); walkToObjective(); })));
+  showOverlay(panel);
+}
+
 function showFlash() {
   const host = document.querySelector('.rpg-flash');
   if (!host || !flash.length) return;
@@ -182,7 +208,7 @@ function buildState() {
 
   if (camp) {
     actors.push({ type: 'fire', x: map.fire.x, y: map.fire.y, icon: '🔥', name: 'Campfire', verb: 'Rest at' });
-    actors.push({ type: 'shop', x: map.merchant.x, y: map.merchant.y, char: monsterChar('skeleton'), name: 'Cairn', verb: 'Trade with' });
+    actors.push({ type: 'shop', x: map.merchant.x, y: map.merchant.y, char: monsterChar('skeleton'), name: 'Withers', verb: 'Trade with' });
     let i = 0;
     for (const c of s.roster) {
       if (c.id === s.heroId) continue;
@@ -441,7 +467,7 @@ function syncTags(view, map) {
     el.classList.toggle('near', a === near);
   });
   const prompt = document.querySelector('.rpg-prompt');
-  if (prompt) prompt.textContent = near ? `[E] ${near.verb} ${near.name}` : 'WASD / arrows or click to walk · G goes to your objective';
+  if (prompt) prompt.textContent = near ? `[E] ${near.verb} ${near.name}` : 'WASD / arrows or click to walk · G objective · W walkthrough';
 }
 
 function loop() {
