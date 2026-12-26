@@ -645,9 +645,11 @@ function paintLight(ctx, view, map, x, y, z, corner, u, v) {
   const p = map.light.patches[y * map.w + x];
   if (!p || !ctx.createImageData) return;
   if (!patchCanvas) patchCanvas = makeCanvas(PATCH, PATCH);
-  const pc = patchCanvas.getContext('2d');
+  const pc = patchCanvas && patchCanvas.getContext ? patchCanvas.getContext('2d') : null;
+  if (!pc || typeof pc.createImageData !== 'function') return;
   const lay = (mode, value) => {
     const im = pc.createImageData(PATCH, PATCH);
+    if (!im || !im.data) return; // headless/stub canvases have no pixel buffer
     let any = false;
     for (let i = 0; i < PATCH * PATCH; i++) {
       const c = value(i);
@@ -681,6 +683,7 @@ function paintLight(ctx, view, map, x, y, z, corner, u, v) {
     const a = project(view, ax, ay, z), b = project(view, bx, by, z), drop = (z - nz) * LEVEL * view.s;
     const rgb = g.map(q => Math.round(q / top * 255)).join();
     const grad = ctx.createLinearGradient(0, Math.min(a.y, b.y), 0, Math.max(a.y, b.y) + drop);
+    if (!grad || typeof grad.addColorStop !== 'function') continue;
     grad.addColorStop(0, `rgba(${rgb},0)`); grad.addColorStop(1, `rgba(${rgb},${Math.min(0.45, top * 0.5)})`);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';

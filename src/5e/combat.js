@@ -6,6 +6,7 @@ import { mod, computeAc, computeSpeed, weaponDiceFor, weaponStatFor, attackBonus
 import { WEAPONS, FISTS, ARMORS, ENCHANTMENTS, CONSUMABLES } from '../data/items.js';
 import { SPELL_MAP, cantripDmg } from '../data/spells.js';
 import { MONSTERS, ELITE_TRAITS, xpForCr } from '../data/monsters.js';
+import { STORY_BESTIARY } from '../data/story_bestiary.js';
 import { LOCATION_MAP, OBSTACLES, obstacleBlocksProjectile } from '../data/locations.js';
 import { RACE_MAP, isRaceFamily } from '../data/races.js';
 import { clamp, uid } from '../rng.js';
@@ -1180,6 +1181,101 @@ export function spawnEncounter(combat, party, floor, rng, opts = {}) {
 }
 
 function signedBonus(n) { return n >= 0 ? '+' + n : String(n); }
+
+// Story Mode encounter builder. Story scenes specify a curated list of enemy
+// ids (Story bestiary or the regular MONSTERS table); placement, initiative,
+// surprise and turn setup mirror spawnEncounter so the campaign reuses the
+// whole combat engine. Never mutates MONSTERS.
+export function spawnStoryEncounter(combat, party, spec, rng) {
+  spec = spec || {};
+  const units = [];
+  const sx = 2, sy0 = Math.floor(combat.h / 2) - Math.floor(party.length / 2);
+  party.forEach((char, i) => {
+    if (!char || char.dead) return;
+    const u = makeUnit(char, 'player', sx, sy0 + i);
+    u.vision = char.race && char.race.superiorDarkvision ? 24
+      : (char.race && char.race.darkvision ? 12 : (combat.darkness ? 4 : 8));
+    units.push(u);
+  });
+
+  // Resolve curated id list: Story bestiary first, then core MONSTERS.
+  const ids = (Array.isArray(spec.enemies) ? spec.enemies : [])
+    .filter(id => typeof id === 'string' && (STORY_BESTIARY[id] || MONSTERS[id]));
+  let templates = ids.map(id => STORY_BESTIARY[id] || MONSTERS[id]);
+  if (!templates.length) {
+    const tier = Math.min(4, 1 + Math.floor((spec.floor || combat.floor || 1) / 3));
+    const pool = (combat.loc && combat.loc.monsters && (combat.loc.monsters[tier] || combat.loc.monsters[4])) || ['goblin'];
+    templates = [MONSTERS[pool[0]] || MONSTERS.goblin].slice(0, 1);
+  }
+
+  const enemies = templates.map((tpl, i) => {
+    const elite = (!spec.boss && i > 0 && rng.chance(0.12)) ? rng.pick(ELITE_TRAITS) : null;
+    const m = buildMonster(tpl, elite);
+    rollMonsterHp(m, rng);
+    return m;
+  });
+  if (spec.boss && enemies.length) {
+    const boss = enemies.find(m => m.boss) || enemies[0];
+    boss.maxHp = Math.round(boss.maxHp * 1.5);
+    boss.hp = boss.maxHp;
+    boss.boss = true;
+  }
+
+  // Place enemies on the right side; fall back to inward columns if crowded.
+  const startX = combat.w - 3;
+  const ey0 = Math.floor(combat.h / 2) - Math.floor(enemies.length / 2);
+  enemies.forEach((m, i) => {
+    let x = startX, y = clamp(ey0 + i, 1, combat.h - 2);
+    let tries = 0;
+    while ((unitAt(combat, x, y) || !isPassable(combat, x, y)) && tries++ < combat.w * combat.h) {
+      y += 1;
+      if (y > combat.h - 2) { y = 1; x -= 1; }
+      if (x < 4) x = startX;
+    }
+    const u = makeUnit(m, 'enemy', x, y);
+    u.vision = m.darkvision ? 12 : 8;
+    u.hasActedThisCombat = false;
+    u.ai = { breathUsed: false, fearUsed: false, targetedId: null };
+    units.push(u);
+  });
+
+  combat.units = units;
+  combat.story = true;
+  if (spec.floor) combat.floor = spec.floor;
+  if (spec.loc) { combat.loc = spec.loc; combat.locId = spec.loc.id; }
+  if (spec.theme) combat.theme = spec.theme;
+
+  const initRolls = [];
+  for (const u of units) {
+    const dex = u.char.stats ? u.char.stats.DEX : u.char.abilities.DEX;
+    const dexMod = mod(dex);
+    const die = d20(rng);
+    const partyBonus = (u.team === 'player') ? (spec.initiativeBonus || 0) : 0;
+    const townInit = (u.team === 'player' && u.char) ? townMod(u.char, 'initiative') : 0;
+    const alertBonus = (u.team === 'player' && u.char && hasFeat(u.char, 'alert')) ? 5 : 0;
+    u.initiative = die + dexMod + partyBonus + townInit + alertBonus;
+    u.hasActedThisCombat = false;
+    initRolls.push({ u, die, dexMod, partyBonus, townInit, alertBonus, extraAlert: 0 });
+  }
+  units.sort((a, b) => b.initiative - a.initiative || (a.team === 'player' ? -1 : 1));
+  initRolls.sort((a, b) => b.u.initiative - a.u.initiative || (a.u.team === 'player' ? -1 : 1));
+  combat.order = units.map(u => u.id);
+  combat.turnIndex = 0;
+  combat.round = 1;
+  combat.over = false;
+  combat.won = false;
+  combat.firstRound = true;
+  combat.surprise = !!spec.surprise;
+
+  logInitiativeRolls(combat, initRolls);
+  for (const u of units) startOfTurnReset(combat, u);
+  updateVision(combat);
+
+  if (combat.surprise) {
+    combat.log.push('AMBUSH! The enemy catches you off guard — they act first!');
+  }
+  return combat;
+}
 
 // Write every unit's initiative roll into the combat log, highest first,
 // so the right-hand panel shows the full Dexterity check at floor start.

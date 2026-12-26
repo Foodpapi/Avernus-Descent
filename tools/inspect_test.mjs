@@ -13,6 +13,9 @@ globalThis.localStorage = dom.window.localStorage;
 Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true });
 globalThis.requestAnimationFrame = fn => setTimeout(fn, 16);
 globalThis.confirm = () => true;
+// jsdom 31 provides matchMedia; these sequences expect the still, synchronous
+// mode older jsdom had (feel_test opts back in explicitly).
+dom.window.matchMedia = undefined;
 
 dom.window.HTMLCanvasElement.prototype.getContext = function () {
   const store = {};

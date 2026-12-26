@@ -1,0 +1,533 @@
+================================================================================
+                     BALDUR'S GATE 3 - COMPLETE WALKTHROUGH
+                       Prologue to Epilogue  |  SPOILERS
+================================================================================
+
+CONTENTS
+  0. Before You Start
+  1. Prologue: The Nautiloid
+  2. Act 1: Wilderness
+  3. Act 1: The Underdark and Grymforge
+  4. Act 1: Mountain Pass and Creche Y'llek
+  5. Act 2: The Shadow-Cursed Lands
+  6. Act 3: Rivington and Wyrm's Crossing
+  7. Act 3: The Lower City
+  8. The Endgame
+  9. Companion Quest Summary
+ 10. Missables Checklist
+
+This guide covers the main path and the major side content. It does not list
+every item, container or conversation. Outcomes can vary with your choices,
+origin character, dice rolls and game version.
+
+================================================================================
+0. BEFORE YOU START
+================================================================================
+
+DIFFICULTY
+  Explorer   - Story focus.
+  Balanced   - The standard experience.
+  Tactician  - Smarter, tougher enemies.
+  Honour     - One save, extra boss mechanics. Not for a first run.
+
+CHARACTER
+  - Any class works. A high-Charisma character (Bard, Paladin, Sorcerer,
+    Warlock) makes conversations much easier.
+  - The Dark Urge is a custom-origin story with its own violent plot. It is
+    often recommended for a second playthrough.
+  - Level cap is 12.
+
+A BALANCED PARTY
+  One frontliner, one healer/support, one caster, one skill expert (locks and
+  traps). Example: Lae'zel, Shadowheart, Gale, Astarion.
+
+CORE HABITS
+  - Quicksave often.
+  - Take high ground. Shoving enemies off ledges ends fights quickly.
+  - Long rest regularly. Many companion scenes only happen at camp. Some urgent
+    quests, though, get worse if you rest (burning buildings, trapped people).
+  - Talk to everyone at camp after major events.
+  - Carry Speak with Animals and Speak with Dead.
+  - Withers lets you respec for a small gold fee.
+  - Non-lethal damage (toggle in Passives) knocks enemies out instead.
+
+================================================================================
+1. PROLOGUE: THE NAUTILOID
+================================================================================
+
+1. Leave the pod room. In the next area, find the talking brain ("Us") in a
+   dead man's skull. Free it carefully for a temporary ally.
+2. Meet Lae'zel and fight the imps.
+3. Shadowheart is trapped in a pod. Find the rune nearby and use the console to
+   release her. She survives the crash even if you don't.
+4. On the bridge, your goal is the TRANSPONDER. You have a turn limit. Do not
+   try to kill everything.
+
+  OPTIONAL: Commander Zhalk carries the Everburn Blade, a strong early
+  greatsword. Help the mind flayer fight him, weaken him, disarm him if you
+  can, and grab the sword before you touch the transponder.
+
+================================================================================
+2. ACT 1: WILDERNESS
+================================================================================
+Suggested levels: 1-5
+
+--- 2.1 RAVAGED BEACH ---------------------------------------------------------
+  - Recruit SHADOWHEART on the beach.
+  - Recruit ASTARION near the wreckage up the path.
+  - Recruit GALE by pulling him out of the unstable portal.
+  - Unlock the waypoint.
+
+--- 2.2 OVERGROWN RUINS AND DANK CRYPT ----------------------------------------
+  - Bandits are looting the ruin entrance. Talk or fight.
+  - Inside, disarm the traps and open the way to the crypt.
+  - The skeletons rise when you approach the sarcophagus room. Take their
+    weapons away or strike first.
+  - Open the sarcophagus to meet WITHERS. He moves to your camp and handles
+    revivals, respecs and hirelings.
+
+--- 2.3 THE ROAD TO THE GROVE -------------------------------------------------
+  - Recruit LAE'ZEL from the cage trap, north of the beach.
+  - At the Druid Grove gate, help fight off the goblins. Get archers on high
+    ground.
+
+--- 2.4 EMERALD GROVE ---------------------------------------------------------
+The druids plan a ritual that will seal the grove and throw out the tiefling
+refugees. The healer you need, Halsin, is missing at the goblin camp.
+
+  People to see:
+  - Zevlor: leader of the tieflings. Main quest hook.
+  - Wyll: at the training area. Recruit him.
+  - Kagha: acting First Druid. Intervene to save the child Arabella.
+  - Nettie: offers information on the tadpole. Be careful with what she hands
+    you.
+  - Dammon: smith. Important for Karlach.
+  - Auntie Ethel: trader. She is not what she seems.
+
+  KAGHA EVIDENCE (optional but worthwhile): search her chest and follow the
+  clue to a hidden letter in the swamp. It exposes the Shadow Druids and lets
+  you confront her. You may be able to talk her back to her senses.
+
+--- 2.5 OWLBEAR CAVE ----------------------------------------------------------
+  - The mother owlbear can be talked down if you back away.
+  - If you fight, the cub may later turn up at the goblin camp and eventually
+    join your camp.
+  - Search around the Selunite statue for loot.
+
+--- 2.6 BLIGHTED VILLAGE ------------------------------------------------------
+  - Clear the goblins. Deal with the ogre trio; you can hire them.
+  - Search the apothecary's cellar for the Necromancy of Thay. The gem that
+    opens the book is in the spider caves under the village well.
+  - Find the Sussur Bark in the Underdark later for the smithy's masterwork
+    weapon quest.
+
+  SPIDER LAIR BOSS (Phase Spider Matriarch): destroy egg sacs before the fight,
+  and break the web bridges under her for fall damage.
+
+--- 2.7 SUNLIT WETLANDS: THE HAG ----------------------------------------------
+Auntie Ethel is a hag holding a pregnant woman, Mayrina.
+
+  - Follow her to the tea house, pass through the illusory fireplace, and get
+    past the masked servants (knock them out if you want to spare them).
+  - In the fight, she makes duplicates. Area damage and Magic Missile reveal the
+    real one.
+  - At low health she offers a deal. Accepting it can get you Hag's Hair
+    (a permanent +1 to an ability score) while also freeing Mayrina.
+
+--- 2.8 RISEN ROAD AND WAUKEEN'S REST -----------------------------------------
+  - GNOLLS: rescue the Zhentarim survivors at the cave. You can turn the gnoll
+    leader against her pack.
+  - WAUKEEN'S REST is on fire. Do not long rest once you see it. Rescue
+    Counsellor Florrick and learn that Duke Ravengard was taken.
+  - ZHENTARIM HIDEOUT: deliver (or open) the mysterious cargo. Your choice
+    affects the faction's attitude.
+
+--- 2.9 KARLACH ---------------------------------------------------------------
+  - Wyll is hunting a "devil." Find KARLACH by the river, southeast of the
+    Risen Road.
+  - The "paladins of Tyr" at the toll house are not real paladins. Side with
+    Karlach and deal with them to recruit her.
+  - Sparing her has consequences for Wyll from his patron, Mizora.
+  - Give Dammon Infernal Iron to cool Karlach's engine so she can be touched.
+
+--- 2.10 THE GOBLIN CAMP ------------------------------------------------------
+Objective: find Halsin and deal with the three leaders.
+
+  Entry: talk your way in, especially with the tadpole's powers.
+
+  - Volo is a prisoner here. Free him. At camp he can offer a very unusual
+    "surgery" that grants the See Invisibility eye.
+  - HALSIN is in bear form at the worg pens. Free him.
+
+  THE THREE LEADERS
+  1. Priestess Gut   - Let her lead you somewhere private and kill her quietly.
+  2. Dror Ragzlin    - Fight from the rafters. Drop hanging objects and use
+                       the spider pit.
+  3. Minthara        - On the balcony/bridge area. Shove her guards. To be able
+                       to recruit her later, KNOCK HER OUT with non-lethal
+                       damage instead of killing her.
+
+  Tip: kill leaders one at a time and avoid the war drums, which alert the
+  whole camp.
+
+  EVIL PATH: ally with Minthara and raid the Grove. This gets you Minthara but
+  loses Karlach, Wyll and Halsin and destroys much later content.
+
+  After the good path, return to the Grove and celebrate at camp. HALSIN becomes
+  available. He joins fully in Act 2.
+
+================================================================================
+3. ACT 1: THE UNDERDARK AND GRYMFORGE
+================================================================================
+Suggested levels: 4-5. Optional but highly recommended.
+
+ENTRANCES
+  - Behind the moon puzzle in the Defiled Temple (goblin camp).
+  - Through the spider lair under the Blighted Village.
+
+THINGS TO DO
+  - SELUNITE OUTPOST: loot and a gateway into the wider cavern.
+  - MINOTAURS: use range and height.
+  - BULETTE: it burrows. Spread out.
+  - ARCANE TOWER: power it with Sussur Blooms to move the elevator between
+    floors. Good loot and a helpful automaton story.
+  - MYCONID COLONY: meet Sovereign Spaw. Help with the duergar. Glut will later
+    ask you to turn on Spaw; decide carefully.
+  - Collect the Sussur Bark.
+  - Take the boat from the duergar docks to Grymforge.
+
+GRYMFORGE
+  - NERE is trapped behind rubble. Use explosives or the gnomes' work to free
+    him. This is time-sensitive; resting too often kills him.
+  - Choose between Nere and the deep gnomes. Freeing and protecting the gnomes
+    helps you later in Act 2.
+
+  THE ADAMANTINE FORGE
+  1. Find a mould (several exist around the area).
+  2. Mine Mithral Ore.
+  3. Put the mould and ore in the forge and operate it.
+  4. Adamantine armour and weapons are among the best early gear.
+
+  BOSS: GRYM
+  - He is highly resistant unless superheated. Flood the platform with lava to
+    make him vulnerable.
+  - Bludgeoning damage works best.
+  - You can also bait him under the forge hammer and drop it on him.
+
+  Leave via the elevator to the Shadow-Cursed Lands, or go back and take the
+  Mountain Pass first. Doing the Pass first is recommended.
+
+================================================================================
+4. ACT 1: MOUNTAIN PASS AND CRECHE Y'LLEK
+================================================================================
+Suggested level: 5
+
+WARNING: Moving into Act 2 closes off much of Act 1. Finish quests first.
+
+  - Meet the githyanki patrol. Lae'zel wants to find the creche to be "cured."
+  - ROSYMORN MONASTERY: solve the puzzles, collect the ceremonial weapons and
+    look for the Dawnmaster's Crest.
+  - CRECHE: the zaith'isk "cure" is a trap. Resisting it can give you a reward.
+    Be ready with saving throw bonuses.
+  - You meet the Inquisitor and Queen Vlaakith. Refusing or defying her leads to
+    hard fights. Save first.
+
+  BLOOD OF LATHANDER (legendary mace)
+  - Place the ceremonial weapons to open the secret way beneath the monastery.
+  - BEFORE lifting the mace, put the Dawnmaster's Crest in its matching slot.
+    Otherwise the trap destroys the monastery and likely your party.
+
+================================================================================
+5. ACT 2: THE SHADOW-CURSED LANDS
+================================================================================
+Suggested levels: 6-9
+
+THE CURSE
+  Darkness outside lit areas drains you. Use torches at first, then get a
+  Moonlantern or the Pixie's blessing.
+
+--- 5.1 LAST LIGHT INN --------------------------------------------------------
+  - Meet the Harpers, led by JAHEIRA.
+  - Speak with ISOBEL, whose magic protects the inn. An attack begins almost
+    immediately. KEEP ISOBEL ALIVE. If she falls, the inn is lost along with
+    many of its people.
+  - Rest, buy supplies and talk to the refugees.
+
+--- 5.2 THE MOONLANTERN -------------------------------------------------------
+  - Join the Harper ambush on the Absolutist convoy led by the drider Kar'niss.
+  - Take the lantern. Freeing the pixie inside earns a blessing that protects
+    the party without carrying the lantern.
+
+--- 5.3 SIDE AREAS ------------------------------------------------------------
+  REITHWIN TOWN
+  - Toll House: Gerringothe Thorm. Talking and persuasion can spare you much of
+    the fight.
+  - Waning Moon tavern: Thisobald Thorm. Drink with him and keep your story
+    straight. Passing checks can end him without a standard fight.
+  - House of Healing: Malus Thorm. You can turn his nurses against him with
+    words. Find ART CULLAGH here; he matters for the curse.
+
+  LIFTING THE CURSE (Halsin)
+  - Bring Art Cullagh's lute to him at the inn to wake him.
+  - Follow Halsin to the lake and protect the portal while he is inside.
+  - Then find Thaniel's other half, Oliver, and reunite them.
+  - Do this BEFORE the end of Act 2.
+
+--- 5.4 MOONRISE TOWERS -------------------------------------------------------
+You can walk in as a "True Soul."
+
+  - Meet Ketheric Thorm, Z'rell and Balthazar.
+  - Free the prisoners in the dungeon (tieflings and gnomes). Plan the escape
+    route by boat first.
+  - If you knocked out Minthara, rescue her here to recruit her.
+  - Do your shopping and exploring before the final assault.
+
+--- 5.5 GAUNTLET OF SHAR ------------------------------------------------------
+Found through the mausoleum near the Thorm family grounds.
+
+  - Complete the Trials: Soft-Step (stealth), Self-Same (mirror fight) and
+    Faith-Leap (invisible path).
+  - Collect the Umbral Gems to use the elevator down.
+  - Balthazar asks you to help him. You can use him, then betray him.
+  - YURGIR: Raphael wants this devil dead in exchange for reading Astarion's
+    scars. You can fight him or talk him into destroying himself.
+  - Get the Spear of Night for Shadowheart's story.
+
+  SELF-SAME TRIAL TIP: enter with fewer people or strip strong buffs/gear from
+  the person being copied.
+
+--- 5.6 THE NIGHTSONG ---------------------------------------------------------
+In the Shadowfell you find Dame Aylin, the source of Ketheric's immortality.
+
+  Shadowheart must choose whether to kill or spare her.
+  - SPARE (let Shadowheart decide well, or persuade her): Aylin becomes an ally,
+    Shadowheart turns from Shar, and Last Light stays protected.
+  - KILL: Shadowheart embraces Shar, Last Light falls, and you lose many allies.
+
+--- 5.7 ASSAULT ON MOONRISE ---------------------------------------------------
+  This is a point of no return. Finish everything first.
+
+  1. Fight through the tower with your allies.
+  2. Fight Ketheric on the roof. He retreats below.
+  3. Descend into the MIND FLAYER COLONY. Explore; rescue what you can.
+  4. Find Mizora in a pod. Freeing her matters for Wyll.
+  5. Confront Ketheric at the brain.
+
+  BOSS: KETHERIC / APOSTLE OF MYRKUL
+  - You may persuade Ketheric to end his own life before the second phase.
+    This does not skip the Apostle.
+  - Free Aylin early; she hits very hard.
+  - Kill the necromites before the Apostle consumes them to heal.
+  - Radiant damage is useful. Keep your party spread out.
+
+  Reward: the first NETHERSTONE.
+
+================================================================================
+6. ACT 3: RIVINGTON AND WYRM'S CROSSING
+================================================================================
+Suggested levels: 9-10
+
+THE THREE POWERS
+  - Gortash (Bane): has a Netherstone and rules through the Steel Watch.
+  - Orin (Bhaal): has a Netherstone and kidnaps someone from your camp.
+  - The Elder Brain: the final target.
+
+  - Rivington: explore the refugee camp, the Open Hand temple murder and the
+    CIRCUS. A clown is not what he appears to be.
+  - Wyrm's Crossing: visit Sharess' Caress. Raphael offers a contract for the
+    Orphic Hammer. You do not need to sign: you can steal it later.
+  - WYRM'S ROCK: attend Gortash's coronation. He proposes an alliance. You can
+    accept for now and decide later. Avoid attacking him here; it is very
+    difficult.
+
+================================================================================
+7. ACT 3: THE LOWER CITY
+================================================================================
+Suggested levels: 10-12. Recommended order below.
+
+--- 7.1 EARLY TASKS -----------------------------------------------------------
+  - Set up at Elfsong Tavern.
+  - Visit Sorcerous Sundries (Gale, Lorroakan).
+  - Investigate the newspaper, the Guildhall and the sewers.
+  - Visit Jaheira's home for her storyline and Minsc.
+
+--- 7.2 MINSC (Jaheira) -------------------------------------------------------
+  - Follow the trail of the "Stone Lord" to the Counting House.
+  - Use NON-LETHAL damage on Minsc, then cleanse him. You gain a companion.
+
+--- 7.3 SORCEROUS SUNDRIES ----------------------------------------------------
+  - Enter the vault beneath the shop. Solve the doors to find the Annals of
+    Karsus (Gale's quest).
+  - LORROAKAN wants Aylin. Side with her for a tough but rewarding fight.
+    Silence him or break his concentration, and deal with his elementals.
+
+--- 7.4 CAZADOR (Astarion) ----------------------------------------------------
+  - Gather clues, then enter Cazador's palace and descend to the dungeons.
+  - Cazador plans a ritual using seven thousand souls.
+  - Free Astarion from the ritual circle early. Sunlight and radiant damage
+    help greatly. Daylight and Turn Undead are useful.
+  - Choice: Astarion ASCENDS (sacrificing the spawn) or refuses. Persuade him to
+    refuse for the more humane ending.
+
+--- 7.5 HOUSE OF GRIEF (Shadowheart) ------------------------------------------
+  - Confront Viconia DeVir at the Sharran cloister.
+  - Find Shadowheart's parents. The final choice pits their lives against her
+    curse. There is no painless answer.
+
+--- 7.6 HOUSE OF HOPE (Orphic Hammer) -----------------------------------------
+  - Buy entry from Helsik at the Devil's Fee. You can find the ritual items
+    there.
+  - Sneak through the house, free Hope, take the hammer and any contracts you
+    need (including Astarion/Wyll-related leverage where applicable).
+
+  BOSS: RAPHAEL
+  - Destroy the soul pillars first; they empower him.
+  - Keep Hope alive; her support is strong.
+  - Radiant damage and control on his minions help. Bring healing and Elixirs.
+
+  This is one of the best optional fights and rewards excellent gear.
+
+--- 7.7 THE IRON THRONE AND STEEL WATCH ---------------------------------------
+  Gortash holds hostages. Do these together and carefully.
+
+  STEEL WATCH FOUNDRY
+  - Free the Gondians' families first so the engineers will side with you.
+  - Destroy the foundry core to shut down the Watch.
+
+  IRON THRONE (underwater prison)
+  - Take the submersible. You have a strict turn limit.
+  - Use Dash, Misty Step, Haste and Longstrider. Split the party to open cells.
+  - Save Duke Ravengard (Wyll's father) and as many prisoners as possible.
+
+  Destroying the foundry usually makes Gortash much easier to fight.
+
+--- 7.8 ANSUR (Wyll) ----------------------------------------------------------
+  - Follow the Wyrmway beneath Wyrm's Rock and pass its trials.
+  - Fight the undead dragon ANSUR.
+  - Watch for his charged lightning attack; get behind cover or Globe of
+    Invulnerability.
+  - You learn the Emperor's identity: he was once Balduran.
+
+--- 7.9 ORIN AND THE TEMPLE OF BHAAL ------------------------------------------
+  - Investigate the murders, beginning with Dolor's victims and the clues at
+    Candulhallow's Tombstones.
+  - Enter the MURDER TRIBUNAL (Sarevok). Get the Amulet of Bhaal by offering
+    the required token, or by fighting.
+  - Use the amulet to reach the Temple of Bhaal.
+
+  BOSS: ORIN
+  - You can duel her one-on-one (easier with a strong melee or control build),
+    or fight with the whole party.
+  - Her Unstoppable stacks reduce damage. Strip them with many small hits, such
+    as Magic Missile.
+  - Save your kidnapped companion.
+
+  Reward: the second NETHERSTONE.
+
+--- 7.10 GORTASH --------------------------------------------------------------
+  - Fight him at the top of Wyrm's Rock.
+  - Disarm or avoid the traps. Attack from range, and watch for explosives.
+
+  Reward: the third NETHERSTONE.
+
+--- 7.11 OTHER WORTHWHILE QUESTS ----------------------------------------------
+  - Ethel returns. Finish her for good if you like.
+  - The missing letters and Wyll/Florrick follow-ups.
+  - The Gur and Astarion's past.
+  - Karlach's confrontation with Gortash.
+  - The Lady Jannath and Carm family hauntings for extra gear.
+
+================================================================================
+8. THE ENDGAME
+================================================================================
+
+POINT OF NO RETURN
+  Once you have all three stones and head into the sewers toward the brain,
+  finish all side quests first.
+
+PREPARE
+  - Long rest and use elixirs.
+  - Stock Speed Potions, scrolls, and arrows of dragon/brain slaying if found.
+  - Collect your allies: completed quests let you summon them in the final
+    battle.
+
+THE KEY CHOICE
+  The Emperor or ORPHEUS.
+  - SIDE WITH THE EMPEROR: he handles the illithid side. Orpheus is consumed.
+  - FREE ORPHEUS (needs the Orphic Hammer): the Emperor leaves and joins the
+    brain. Someone must become a mind flayer: you, Orpheus or (in some cases)
+    Karlach.
+
+FINAL BATTLE
+  1. BRAIN STEM APPROACH: push forward. Do not waste time killing everything.
+  2. UPPER CITY / HIGH HALL: call allies to hold enemies off.
+  3. CLIMB THE STEM: use jumping, flight and Misty Step.
+  4. ATOP THE BRAIN: a mind flayer in your party must cast Karsus' Compulsion
+     using the Netherstones. Protect the caster.
+  5. Destroy the weakened Netherbrain within the time limit.
+
+ENDING OPTIONS
+  - DESTROY the brain (the heroic ending).
+  - CONTROL the brain (domination endings, including Dark Urge variants).
+
+After the credits, the epilogue reunion shows where your companions ended up.
+
+================================================================================
+9. COMPANION QUEST SUMMARY
+================================================================================
+
+SHADOWHEART - Spare Aylin (Act 2), then resolve the House of Grief (Act 3).
+ASTARION    - Learn about the scars (Act 2), face Cazador (Act 3).
+GALE        - Manage the orb, decide about Mystra and the Crown, find the
+              Annals of Karsus.
+LAE'ZEL     - Creche (Act 1), meet Voss, decide Orpheus's fate.
+WYLL        - Karlach (Act 1), Mizora (Act 2), save his father and Ansur
+              (Act 3). Choose whether to break the pact.
+KARLACH     - Infernal Iron upgrades, then Gortash. Her engine cannot be fully
+              fixed; going to Avernus is one way she can survive.
+HALSIN      - Lift the shadow curse (Act 2).
+MINTHARA    - Knock out in Act 1, rescue in Act 2 (or take the raid path).
+JAHEIRA     - Survives Act 2, joins, then the Minsc quest.
+MINSC       - Recruit in Act 3.
+
+ROMANCE: raise approval, talk at camp and respond honestly. Key scenes occur
+around the Act 1 celebration and during long rests later on.
+
+================================================================================
+10. MISSABLES CHECKLIST
+================================================================================
+
+ACT 1
+  [ ] Everburn Blade (prologue)
+  [ ] All companions recruited, including Karlach
+  [ ] Withers found
+  [ ] Volo rescued
+  [ ] Hag dealt with / Hag's Hair
+  [ ] Waukeen's Rest rescue
+  [ ] Dammon helped and Infernal Iron delivered
+  [ ] Adamantine gear forged
+  [ ] Blood of Lathander
+  [ ] Deep gnomes saved
+
+ACT 2
+  [ ] Isobel protected
+  [ ] Pixie's blessing
+  [ ] Prisoners freed from Moonrise
+  [ ] Minthara rescued (if knocked out)
+  [ ] Shadow curse lifted
+  [ ] Yurgir resolved
+  [ ] Nightsong decision
+  [ ] Mizora freed
+
+ACT 3
+  [ ] Minsc
+  [ ] Astarion, Shadowheart, Gale, Wyll and Karlach quests
+  [ ] Orphic Hammer
+  [ ] Iron Throne prisoners
+  [ ] Steel Watch destroyed
+  [ ] Ansur
+  [ ] All three Netherstones
+
+================================================================================
+                               END OF WALKTHROUGH
+================================================================================
