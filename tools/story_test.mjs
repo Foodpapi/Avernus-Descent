@@ -436,86 +436,151 @@ click(titleStory);
 assert(document.querySelector('.story-origin'), 'title Story Mode button opens origin selection');
 step('mode chooser: Story Mode and title button open origin selection');
 
-// ============================== 4. STORY SCREEN ==============================
+// ============================== 4. THE OVERWORLD ==============================
+const World = await import('../src/game/story_world.js');
+const { ZONES, SCENE_CAST } = await import('../src/data/story_world.js');
+const { findWalkPath } = await import('../src/game/walk.js');
+
+const placed = ZONES.flatMap(z => z.scenes);
+assert.equal(placed.length, STORY_SCENE_ORDER.length, 'every scene is placed once');
+assert.equal(new Set(placed).size, placed.length);
+for (const id of STORY_SCENE_ORDER) assert(placed.includes(id), `scene on the map: ${id}`);
+for (const id of STORY_SCENE_ORDER) {
+  const sc = STORY_SCENES[id];
+  if (!sc.encounter && !sc.ending) assert(SCENE_CAST[id], `someone or something stands for ${id}`);
+}
+for (const z of [...ZONES.map(z => z.id), World.CAMP_ID]) {
+  const map = z === World.CAMP_ID ? World.buildCamp() : World.buildZone(z);
+  const things = [...Object.values(map.sceneSpots), ...map.extras, map.exit];
+  if (z === World.CAMP_ID) things.push(map.fire, map.merchant, ...map.memberSpots);
+  const taken = new Set(things.map(p => `${p.x},${p.y}`));
+  const walk = {
+    w: map.w, h: map.h, x: map.entry.x, y: map.entry.y,
+    grid: map.cells.map((row, y) => row.map((c, x) => ({ obstacle: c.obstacle || c.hazard || (taken.has(`${x},${y}`) ? 'actor' : null) }))),
+  };
+  for (const p of things) {
+    let ok = false;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const x = p.x + dx, y = p.y + dy;
+      if ((x === walk.x && y === walk.y) || (walk.grid[y] && walk.grid[y][x] && !walk.grid[y][x].obstacle && findWalkPath(walk, x, y, 400))) ok = true;
+    }
+    assert(ok, `${z}: ${p.x},${p.y} can be walked up to`);
+  }
+}
+step('all 129 scenes are placed and every point of interest is reachable');
+
+const ui = () => document.querySelector('#ui');
+const talkBox = () => document.querySelector('.rpg-talk');
+const skipTalk = () => { const b = talkBox() && talkBox().querySelector('.rpg-skip'); if (b) click(b); };
+const key = k => window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: k, bubbles: true }));
+
 clickBtn('Begin as Nyxara');
 assert(G.story, 'origin start creates story state');
 assert.equal(G.story.origin, 'shadowheart');
 assert.equal(G.story.sceneId, 'prologue_1_wake');
-assert.equal(Story.getStoryHero(G.story).name, 'Nyxara');
 assert.equal(G.meta.hero, null, 'Story Mode leaves the Descent hero slot untouched');
-assert(document.querySelector('#ui').textContent.includes('Waking Hell'), 'story screen shows scene title');
-assert(document.querySelector('#ui').textContent.includes('Prologue · The Voidcrawler'), 'story screen shows act/chapter');
-assert.equal(document.querySelectorAll('.story-choice').length, 2, 'prologue choices rendered');
-assert(document.querySelector('.story-dialogue-preview .story-dialogue-line'), 'dialogue preview rendered');
-step('begin Story Mode as Nyxara → prologue scene with dialogue and choices');
+assert(document.querySelector('#rpg-canvas'), 'the area is drawn');
+assert(ui().textContent.includes('Waking Hell') && ui().textContent.includes('Prologue · The Voidcrawler'), 'quest tracker');
+assert(talkBox(), 'the opening beat plays by itself');
+const first = talkBox().querySelector('.rpg-line').textContent;
+key(' ');
+assert.notEqual(talkBox().querySelector('.rpg-line').textContent, first, 'Space advances one line');
+skipTalk();
+assert.equal(talkBox().querySelectorAll('.rpg-choice').length, 2, 'choices in the dialogue box');
+step('new story opens on the map with the first scene playing line by line');
 
-// Dialogue modal opens and closes.
-clickBtn('Read Dialogue');
-let dlg = document.querySelector('.story-dialogue-overlay');
-assert(dlg, 'dialogue modal opens');
-assert(dlg.querySelectorAll('.story-dialogue-line').length >= 3, 'dialogue modal lists corpus lines');
-assert(dlg.textContent.includes('Close'));
-clickBtn('Close', dlg);
-assert.equal(document.querySelector('.story-dialogue-overlay'), null, 'dialogue modal closes');
-step('dialogue modal opens with corpus lines and closes');
+clickBtn('✕', talkBox());
+assert.equal(talkBox(), null);
+const before = { ...G.story.rpg.pos };
+key('d'); key('w'); key('d');
+assert.notDeepEqual(G.story.rpg.pos, before, 'WASD walks the hero');
+key('g');
+assert(talkBox(), 'G walks to the objective and starts talking');
+skipTalk();
+step('walk with the keys and return to the objective');
 
-// Party modal: recruit, bench and re-activate a companion.
 const recA = Story.recruitCompanion(G.story, 'astarion');
-assert(recA.ok && recA.char, 'Vaelis recruited for party test');
+assert(recA.ok);
+clickBtn('✕', talkBox());
 uiStory.storyScreen();
-clickBtn('👥 Party');
-let pmodal = document.querySelector('.story-party-overlay');
-assert(pmodal, 'party modal opens');
-assert(pmodal.textContent.includes('Nyxara') && pmodal.textContent.includes('Vaelis'));
-assert(pmodal.textContent.includes('2/4 active'), 'active count shown');
-let astCard = [...pmodal.querySelectorAll('.story-party-card')].find(c => c.textContent.includes('Vaelis'));
-clickBtn('Stay at Camp', astCard);
-pmodal = document.querySelector('.story-party-overlay');
-assert(pmodal, 'party modal re-renders after toggle');
-assert.equal(G.story.active.includes(recA.char.id), false, 'Vaelis moved to camp');
-astCard = [...pmodal.querySelectorAll('.story-party-card')].find(c => c.textContent.includes('Vaelis'));
-assert(astCard.textContent.includes('At camp'), 'camp status rendered');
-clickBtn('Join Active Party', astCard);
-pmodal = document.querySelector('.story-party-overlay');
-assert.equal(G.story.active.includes(recA.char.id), true, 'Vaelis rejoins active party');
-clickBtn('Close', document.querySelector('.story-party-overlay'));
-assert.equal(document.querySelector('.story-party-overlay'), null, 'party modal closes');
-step('party modal: recruit, bench and re-activate companions');
+clickBtn('Party (P)');
+let pm = () => document.querySelector('.story-party-overlay');
+assert(pm().textContent.includes('2/4 active'));
+const card = () => [...pm().querySelectorAll('.story-party-card')].find(c => c.textContent.includes('Vaelis'));
+clickBtn('Stay at Camp', card());
+assert.equal(G.story.active.includes(recA.char.id), false);
+clickBtn('Join Active Party', card());
+assert.equal(G.story.active.includes(recA.char.id), true);
+clickBtn('Close', pm());
+step('party menu benches and re-activates companions');
 
-// Camp modal: banter + long rest heals and returns to the scene.
-G.story.roster[0].hp = 1;
-clickBtn('🔥 Camp');
-let cmodal = document.querySelector('.story-camp-overlay');
-assert(cmodal, 'camp modal opens');
-assert(cmodal.textContent.includes('Long Rest'));
-assert(cmodal.querySelectorAll('.story-banter-lines .story-dialogue-line').length > 0, 'camp banter from corpus');
-clickBtn('Another tale', cmodal);
-assert(cmodal.querySelectorAll('.story-banter-lines .story-dialogue-line').length > 0, 'another banter entry shows');
-clickBtn('Long Rest', cmodal);
-assert.equal(document.querySelector('.story-camp-overlay'), null, 'camp modal closes after rest');
-assert.equal(G.story.rests, 1, 'rest counted');
-assert(G.story.roster.every(c => c.hp === c.maxHp), 'long rest healed the party');
-assert(document.querySelector('#ui').textContent.includes('Waking Hell'), 'returns to story scene after rest');
-step('camp modal: banter and long rest heal the party');
+G.story.gold = 500;
+clickBtn('Camp (C)');
+assert.equal(G.story.rpg.zone, World.CAMP_ID, 'camp is a place');
+assert(ui().textContent.includes('Cairn') && ui().textContent.includes('Vaelis'), 'merchant and companions at camp');
+key('g'); // nothing urgent in camp: walks to the way out
+assert.notEqual(G.story.rpg.zone, World.CAMP_ID, 'the flag leads back to the road');
+clickBtn('Camp (C)');
+const tagFor = name => [...document.querySelectorAll('.rpg-tag')].find(t => t.textContent.includes(name));
+click(tagFor('Cairn'));
+let shop = document.querySelector('.rpg-shop');
+assert(shop, 'trading');
+const potions = () => Story.getStoryHero(G.story).inventory.filter(i => i.id === 'healing_potion').length;
+const had = potions();
+const row = [...shop.querySelectorAll('.rpg-item')].find(r => r.textContent.includes('Potion of Healing'));
+click(row.querySelector('button'));
+assert.equal(potions(), had + 1, 'bought a potion');
+assert.equal(G.story.gold, 450);
+clickBtn('✕', document.querySelector('.rpg-shop'));
+Story.getStoryHero(G.story).hp = 1;
+uiStory.storyScreen();
+clickBtn('Pack (I)');
+clickBtn('Drink', document.querySelector('.rpg-pack'));
+assert(Story.getStoryHero(G.story).hp > 1, 'potion heals outside battle');
+clickBtn('✕', document.querySelector('.rpg-pack'));
+click(tagFor('Vaelis'));
+assert(talkBox(), 'companions can be spoken to');
+skipTalk();
+clickBtn('Goodnight', talkBox());
+click(tagFor('Campfire'));
+clickBtn('Long Rest', talkBox());
+assert.equal(G.story.rests, 1);
+assert(G.story.roster.every(c => c.hp === c.maxHp));
+clickBtn('Break camp');
+assert.notEqual(G.story.rpg.zone, World.CAMP_ID);
+step('camp: merchant, potion, companions, long rest and back to the road');
 
-// Non-skill choice → outcome screen → Continue → battle scene.
-const freeChoice = [...document.querySelectorAll('.story-choice')].find(b => b.textContent.includes('Tear yourself free of the pod'));
+const chest = [...document.querySelectorAll('.rpg-tag')].find(t => t.textContent === 'Chest');
+const goldBefore = G.story.gold;
+click(chest);
+assert(G.story.gold > goldBefore, 'chest pays out');
+clickBtn('Journal (J)');
+assert(document.querySelector('.rpg-journal').textContent.includes('CURRENT QUEST'));
+clickBtn('✕', document.querySelector('.rpg-journal'));
+clickBtn('Map (V)');
+assert(document.querySelector('.rpg-world').textContent.includes('The Voidcrawler'));
+clickBtn('✕', document.querySelector('.rpg-world'));
+step('chests, journal and world map');
+
+key('g');
+skipTalk();
+const freeChoice = [...talkBox().querySelectorAll('.rpg-choice')].find(b => b.textContent.includes('Tear yourself free of the pod'));
 click(freeChoice);
-assert(document.querySelector('.story-outcome'), 'choice outcome screen renders');
-assert(document.querySelector('#ui').textContent.includes('The pod splits with a wet crack'), 'outcome text shown');
-assert([...document.querySelectorAll('#ui button')].some(b => b.textContent.includes('Continue')), 'outcome Continue button');
-clickBtn('Continue');
-assert.equal(G.story.sceneId, 'prologue_2_mindflayer', 'Continue enters next scene');
-assert(document.querySelector('#ui').textContent.includes('Devourers in the Dark'));
-assert(document.querySelector('.story-encounter'), 'encounter box rendered');
-assert(document.querySelector('#ui').textContent.includes('Imp') || document.querySelector('#ui').textContent.includes('imp'), 'enemy names shown');
-step('choice outcome → Continue → next battle scene');
+assert(talkBox().textContent.includes('The pod splits with a wet crack'), 'outcome told in the box');
+assert.equal(G.story.sceneId, 'prologue_2_mindflayer', 'the decision is saved at once');
+clickBtn('Continue', talkBox());
+assert(talkBox(), 'the choice springs the ambush');
+skipTalk();
+assert(talkBox().querySelector('.rpg-foes'), 'the fight is offered after the dialogue');
+assert(talkBox().textContent.includes('Imp'), 'enemy names shown');
+step('choice → outcome → the fight comes to you');
 
 // ============================== 5. STORY BATTLES ==============================
 clickBtn('To Battle!');
 assert(G.combat && G.storyBattle, 'battle starts');
 assert.equal(G.storyBattle.sceneId, 'prologue_2_mindflayer');
 assert.equal(G.combat.story, true);
+assert.equal(document.querySelector('.rpg-talk'), null, 'the dialogue box does not cover the battle');
 assert(document.querySelector('#combat-canvas'), 'combat canvas rendered');
 assert(document.querySelector('.combat-hud'), 'combat HUD rendered');
 assert(G.combat.units.some(u => u.team === 'player' && u.name === 'Nyxara'), 'hero unit in battle');
@@ -548,14 +613,17 @@ G.combat.won = false;
 uiStory.combatEnded();
 await waitFor(() => document.querySelector('.story-battle-defeat'), 'second story defeat screen');
 clickBtn('Return to Story');
-assert(document.querySelector('#ui').textContent.includes('Devourers in the Dark'), 'returned to battle scene');
-assert(document.querySelector('#ui').textContent.includes('To Battle!'), 'battle still available');
+assert(document.querySelector('#ui').textContent.includes('Devourers in the Dark'), 'returned to the map');
+assert.equal(document.querySelector('.rpg-talk'), null, 'the foe waits instead of re-ambushing');
+key('g');
+skipTalk();
+assert(document.querySelector('#ui') && talkBox().textContent.includes('To Battle!'), 'battle still available');
 assert.equal(G.story.sceneId, 'prologue_2_mindflayer');
 assert.equal(G.story.battlesWon.prologue_2_mindflayer, undefined);
 step('story defeat → Return to Story restores the pre-battle scene');
 
 // Win battle via debug console; verify sync/revive/rewards and Continue.
-clickBtn('To Battle!');
+clickBtn('To Battle!', talkBox());
 const winCombat = G.combat;
 const heroU = winCombat.units.find(u => u.team === 'player' && u.name === 'Nyxara');
 const allyU = winCombat.units.find(u => u.team === 'player' && u.name === 'Vaelis');
@@ -584,7 +652,9 @@ assert.equal(allyAfter.hp, 3, 'surviving companion keeps combat HP');
 clickBtn('Continue');
 assert.equal(G.story.sceneId, 'prologue_3_shadowheart', 'result Continue enters next chapter');
 assert(document.querySelector('#ui').textContent.includes('The Rune and the Pod'));
-assert.equal(document.querySelectorAll('.story-choice').length, 3, 'next chapter choices rendered');
+key('g'); skipTalk();
+assert.equal(talkBox().querySelectorAll('.rpg-choice').length, 3, 'next chapter choices offered');
+clickBtn('✕', talkBox());
 step('story battle victory → revive/rewards → Continue to next chapter');
 
 // ============================== 6. SAVE / CONTINUE / ENDING ==============================
@@ -601,6 +671,31 @@ assert(startText.includes('Battles Won'));
 clickBtn('Continue Story');
 assert(document.querySelector('#ui').textContent.includes('The Rune and the Pod'), 'Continue Story resumes saved scene');
 step('title Story Mode with save → Continue Your Story → resumes campaign');
+
+// Walk the entire campaign through the screens, winning every fight.
+let guard = 0, fights = 0, travels = 0;
+const zonesSeen = new Set();
+while (!document.querySelector('.story-ending')) {
+  assert(guard++ < 500, `stuck at ${G.story.sceneId} in ${G.story.rpg.zone}`);
+  if (document.querySelector('.story-battle-result')) { clickBtn('Continue'); continue; }
+  zonesSeen.add(G.story.rpg.zone);
+  if (!talkBox()) { key('g'); assert(talkBox(), `the objective answers at ${G.story.sceneId}`); }
+  skipTalk();
+  const box = talkBox();
+  const has = label => [...box.querySelectorAll('button')].find(b => b.textContent.includes(label));
+  const choice = box.querySelector('.rpg-choice');
+  if (has('Set out')) { travels++; click(has('Set out')); }
+  else if (has('To Battle')) {
+    click(has('To Battle'));
+    G.combat.units.filter(u => u.team === 'enemy').forEach(u => { u.hp = 0; u.dead = true; });
+    G.combat.over = true; G.combat.won = true; fights++;
+    uiStory.combatEnded();
+    await waitFor(() => document.querySelector('.story-battle-result'), `victory at ${G.story.sceneId}`);
+  } else if (choice) { click(choice); clickBtn('Continue', talkBox()); }
+  else click(has('Continue'));
+}
+assert(fights > 20 && travels > 20, `played through: ${fights} fights, ${travels} journeys`);
+step(`walked the whole campaign to the ending (${fights} fights, ${zonesSeen.size} areas)`);
 
 // Ending / epilogue screen from the final scene.
 G.story.sceneId = 'ending_epilogue';

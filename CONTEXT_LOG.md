@@ -908,3 +908,16 @@ check_hd appearance_test` + `headless.js`.
 **Verification:** `node tools/story_test.mjs` pass; `npm test` pass (full battery, including headless sim 10W/30L). `node tools/build.js` pass. Bumped `index.html` cache stamp `?v=73` -> `?v=74`.
 
 **Hard refresh:** Ctrl+Shift+R (cache stamp is now `?v=74`).
+
+## 2026-12-26 — Story Mode rebuilt as an explorable RPG (`?v=75`)
+
+**Root cause / goal:** Story Mode read like a book (text screens with buttons). It now plays like a game. Descent (roguelike) mode is unchanged.
+
+**What changed:**
+- New `src/data/story_world.js` (36 areas, scene cast, lore, bystanders), `src/game/story_world.js` (seeded maps, camp, chests, shop, potions, optional skirmishes) and `src/ui_story.js` (walkable isometric overworld, followers, aggro, dialogue box with animated d20, camp, pack, party, journal, world map).
+- `src/ui.js`: old story screens/modals replaced by a call into `ui_story.js`; story battles accept optional skirmishes.
+- `style.css`: appended "Story Mode RPG" block.
+- `src/game/story.js` is unchanged, so scenes, checks, flags, battles and the save key are as before. New per-save side state lives in `story.rpg`.
+- `tools/story_test.mjs`: overworld tests plus a full-campaign walkthrough to the ending.
+
+**Known gap:** the story-only bestiary (54 entries) has no `assets/units/monster_*.png`, so those enemies show as procedural sprites on the map and in battle.

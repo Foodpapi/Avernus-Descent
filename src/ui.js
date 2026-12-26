@@ -28,8 +28,9 @@ import { performAction } from './5e/turn.js';
 import { chooseEnemyAction, executeEnemyTurn, planEnemySteps, performEnemyStep, reactionPromptsForStep, reactionPromptsAfterStep } from './5e/ai.js';
 import * as Run from './game/run.js';
 import * as Story from './game/story.js';
+import * as StoryWorld from './game/story_world.js';
+import { exploreStory, calmFoes } from './ui_story.js';
 import { speakerInfo, ORIGINS as STORY_ORIGINS, COMPANION_DEFS as STORY_COMPANION_DEFS } from './data/story_chars.js';
-import { STORY_BANTER } from './data/story_dialogue.js';
 import * as Audio from './game/audio.js';
 import { hear } from './game/acoustics.js';
 import { feel, motionOn, richOn, onFeelChanged, getRenderScale } from './game/feel.js';
@@ -5675,32 +5676,6 @@ function ensureStory() {
   return G.story;
 }
 
-// Pick the best party member's portrait/speaker badge for a dialogue line.
-function storySpeaker(line) {
-  const story = G && G.story;
-  const hero = story ? Story.getStoryHero(story) : null;
-  const info = speakerInfo(line && line.s);
-  const isPlayer = info.kind === 'player';
-  const name = (line && line.s == null) ? 'Narration' : (isPlayer ? (hero ? hero.name : 'You') : info.name);
-  return { info, name, isPlayer };
-}
-
-function storySpeakerRow(line) {
-  const sp = storySpeaker(line);
-  const row = div('story-dialogue-line' + ((line && line.s == null) ? ' narration' : ''));
-  const badge = div('story-speaker-badge');
-  badge.textContent = (line && line.s == null) ? '📜' : (sp.info.emoji || '🗣️');
-  badge.style.borderColor = sp.info.color || '#6a6a7c';
-  row.appendChild(badge);
-  const col = div('story-dialogue-textcol');
-  const nm = h('div', 'story-dialogue-name', sp.name);
-  nm.style.color = sp.info.color || '#e8d8b0';
-  col.appendChild(nm);
-  col.appendChild(h('div', 'story-dialogue-text', (line && line.t) || ''));
-  row.appendChild(col);
-  return row;
-}
-
 // ---------- Title mode chooser ----------
 export function showModeChooser() {
   document.querySelectorAll('.mode-overlay').forEach(o => o.remove());
@@ -5726,7 +5701,7 @@ export function showModeChooser() {
   story.appendChild(h('div', 'mode-emoji', '📖'));
   story.appendChild(h('div', 'mode-title', 'Story Mode'));
   story.appendChild(h('div', 'mode-sub', "The Emberfall Campaign"));
-  story.appendChild(h('p', 'mode-desc', "Live the full Emberfall campaign from the voidcrawler crash to the Voidbrain — 129 chapters, real dialogue from the parsed script, 48 battles and ten recruitable companions. No permadeath; rest at camp between fights."));
+  story.appendChild(h('p', 'mode-desc', "A full RPG across the Emberfall campaign: explore 36 areas, talk to the people in them, roll for your choices, loot, trade, make camp and fight 48 story battles with ten recruitable companions. No permadeath."));
   story.appendChild(btn('📖 Story Mode', () => {
     modeChosen = true;
     overlay.remove();
@@ -5768,8 +5743,6 @@ function storyStartScreen(story) {
   root.appendChild(stats);
   const row = div('row-center story-start-buttons');
   row.appendChild(btn('▶ Continue Story', () => storyScreen(), 'primary huge'));
-  row.appendChild(btn('👥 Party', () => storyPartyModal(), ''));
-  row.appendChild(btn('🔥 Camp', () => storyCampModal(), ''));
   row.appendChild(btn('🆕 New Story', () => {
     if (confirm('Abandon this story and start a new one? Your current campaign save will be erased.')) {
       Story.clearStorySave();
@@ -5830,270 +5803,26 @@ export function storyOriginScreen() {
   screen('story-origin', root, { cls: 'story-origin-screen' });
 }
 
-// ---------- Main story scene screen ----------
+// ---------- Playing the story (the RPG itself lives in ui_story.js) ----------
 export function storyScreen() {
   const story = ensureStory();
-  if (!story) { storyOriginScreen(); return; }
-  let scene = Story.currentStoryScene(story);
-  if (!scene) { storyOriginScreen(); return; }
-  // Resolve a pending branch before drawing.
-  if (scene.branch && scene.branch.length) {
-    Story.enterStoryScene(story, scene.id);
-    scene = Story.currentStoryScene(story) || scene;
-  }
-  if (scene.ending) { storyEndingScreen(story, scene); return; }
-
-  const act = Story.getStoryAct(scene.act);
-  const prog = Story.storyProgress(story);
-  const root = div('screen-center story-screen');
-
-  const top = div('story-top');
-  const heading = div('story-heading');
-  heading.appendChild(h('div', 'story-kicker', `${act.numeral} · ${act.title}${scene.chapter ? ' · ' + scene.chapter : ''}`));
-  heading.appendChild(h('h2', 'accent story-title', scene.title));
-  heading.appendChild(h('div', 'story-location', `📍 ${scene.location || act.title}`));
-  top.appendChild(heading);
-  const tools = div('story-tools');
-  tools.appendChild(btn('👥 Party', () => storyPartyModal(), 'subtle'));
-  tools.appendChild(btn('🔥 Camp', () => storyCampModal(), 'subtle'));
-  tools.appendChild(btn('🏠 Title', () => { Story.persistStory(story); titleScreen(); }, 'subtle'));
-  top.appendChild(tools);
-  root.appendChild(top);
-
-  const progress = div('story-progress');
-  progress.appendChild(h('div', 'story-progress-label', `📖 ${prog.visited}/${prog.total} chapters · ⚔ ${prog.battles} battles won · 👥 ${story.roster.length} in roster · Lv ${Story.storyLevel(story)}`));
-  const track = div('story-progress-track');
-  const fill = div('story-progress-fill');
-  fill.style.width = `${prog.pct}%`;
-  track.appendChild(fill);
-  progress.appendChild(track);
-  root.appendChild(progress);
-
-  for (const p of scene.intro || []) root.appendChild(h('p', 'story-intro', p));
-
-  // Dialogue (real lines from the parsed dialogue script)
-  const blocks = Story.storyDialogueBlocks(scene);
-  const lines = blocks.flat ? blocks.flat() : [].concat(...blocks);
-  if (lines.length) {
-    const dbox = div('story-dialogue-box');
-    dbox.appendChild(h('div', 'story-dialogue-head', `💬 Dialogue — ${lines.length} lines`));
-    const preview = div('story-dialogue-preview');
-    for (const line of lines.slice(0, 3)) preview.appendChild(storySpeakerRow(line));
-    if (lines.length > 3) preview.appendChild(h('div', 'story-more muted', `…and ${lines.length - 3} more lines`));
-    dbox.appendChild(preview);
-    dbox.appendChild(div('row-center', btn('💬 Read Dialogue', () => storyDialogueModal(scene), '')));
-    root.appendChild(dbox);
-  }
-
-  // Battle
-  if (scene.encounter) {
-    const won = !!(story.battlesWon && story.battlesWon[scene.id]);
-    const enc = scene.encounter;
-    const ebox = div('story-encounter' + (won ? ' won' : ''));
-    ebox.appendChild(h('div', 'story-encounter-kicker', won ? '✔ BATTLE WON' : (enc.boss ? '☠ BOSS BATTLE' : '⚔ BATTLE AHEAD')));
-    const foeNames = (enc.enemies || []).map(Story.storyEnemyName);
-    const counts = {};
-    for (const n of foeNames) counts[n] = (counts[n] || 0) + 1;
-    ebox.appendChild(h('div', 'story-encounter-foes', Object.entries(counts).map(([n, c]) => c > 1 ? `${n} ×${c}` : n).join(' · ')));
-    if (enc.intro) ebox.appendChild(h('p', 'story-encounter-intro', enc.intro));
-    if (won) ebox.appendChild(h('div', 'story-encounter-won muted', '✔ The field is yours — continue the story.'));
-    else ebox.appendChild(div('row-center', btn('⚔ To Battle!', () => startStoryBattle(), 'primary huge')));
-    root.appendChild(ebox);
-  }
-
-  // Choices
-  const choices = Story.availableStoryChoices(story, scene);
-  if (choices.length) {
-    const cbox = div('story-choices');
-    cbox.appendChild(h('h3', 'story-choices-title', 'What do you do?'));
-    for (const ch of choices) {
-      const b = el('button', 'story-choice');
-      b.type = 'button';
-      b.appendChild(h('span', 'story-choice-text', ch.text));
-      if (ch.skill && ch.dc) b.appendChild(h('span', 'story-choice-tag', `🎲 ${ch.skill} DC ${ch.dc}`));
-      b.addEventListener('click', () => chooseStoryChoice(scene, ch));
-      cbox.appendChild(b);
-    }
-    root.appendChild(cbox);
-  } else if (!scene.encounter && scene.next) {
-    root.appendChild(div('row-center', btn('Continue →', () => { Story.enterStoryScene(story, scene.next); storyScreen(); }, 'primary huge')));
-  } else if (scene.encounter) {
-    const won = !!(story.battlesWon && story.battlesWon[scene.id]);
-    if (won && scene.next) {
-      root.appendChild(div('row-center', btn('Continue →', () => { Story.enterStoryScene(story, scene.next); storyScreen(); }, 'primary huge')));
-    }
-  }
-
-  screen('story', root, { cls: 'story-screen-wrap' });
-}
-
-function chooseStoryChoice(scene, choice) {
-  const story = ensureStory();
-  if (!story) return;
-  const res = Story.resolveStoryChoice(story, scene, choice, makeRng());
-  storyOutcomeScreen(scene, res);
-}
-
-function storyOutcomeScreen(scene, res) {
-  const root = div('screen-center story-outcome');
-  if (res.check) {
-    const c = res.check;
-    root.appendChild(h('div', 'story-kicker', `SKILL CHECK · ${String(c.skill).toUpperCase()} · DC ${c.dc}`));
-    root.appendChild(h('h2', c.success ? 'accent' : 'danger-title', c.success ? '✔ Success!' : '✖ Failure'));
-    root.appendChild(h('p', 'center story-check-line',
-      `🎲 d20 ${c.die} ${c.mod >= 0 ? '+' : '−'} ${Math.abs(c.mod)} (${c.char ? c.char.name : 'No one'} · ${c.skill}) = ${c.total} vs DC ${c.dc}`));
-  } else {
-    root.appendChild(h('div', 'story-kicker', scene.chapter || scene.title));
-    root.appendChild(h('h2', 'accent', scene.title));
-  }
-  if (res.text) root.appendChild(h('p', 'flavor story-outcome-text', res.text));
-
-  const a = res.applied || {};
-  const rewards = [];
-  if (a.xp) rewards.push(`✨ +${a.xp} XP`);
-  if (a.gold) rewards.push(a.gold > 0 ? `💰 +${a.gold} gold` : `💸 ${Math.abs(a.gold)} gold lost`);
-  if (a.recruit) rewards.push(`🤝 ${a.recruit.name} joins the party`);
-  for (const l of (a.leveled || [])) rewards.push(`🎉 ${l.char.name} reached level ${l.level}!`);
-  if (rewards.length) {
-    const box = div('story-rewards');
-    for (const r of rewards) box.appendChild(h('span', 'story-reward', r));
-    root.appendChild(box);
-  }
-
-  const nextId = res.nextId;
-  root.appendChild(div('row-center', btn('Continue →', () => {
-    const story = ensureStory();
-    if (story && nextId && Story.getStoryScene(nextId)) Story.enterStoryScene(story, nextId);
-    storyScreen();
-  }, 'primary huge')));
-  screen('story-outcome', root, { cls: 'story-outcome-screen' });
-}
-
-// ---------- Dialogue modal ----------
-function storyDialogueModal(scene) {
-  const blocks = Story.storyDialogueBlocks(scene);
-  if (!blocks || !blocks.length) { toast('There is no scripted dialogue in this chapter.'); return; }
-  const overlay = div('overlay story-dialogue-overlay');
-  const panel = div('overlay-panel story-dialogue-panel');
-  const head = div('story-modal-head');
-  head.appendChild(h('h3', 'accent', `💬 ${scene.title}`));
-  head.appendChild(btn('✕', () => overlay.remove(), 'subtle story-close'));
-  panel.appendChild(head);
-  const total = blocks.reduce((n, b) => n + b.length, 0);
-  panel.appendChild(h('div', 'muted story-dialogue-count', `${total} lines from the parsed Emberfall dialogue corpus`));
-  const body = div('story-dialogue-scroll');
-  for (const block of blocks) {
-    const bwrap = div('story-dialogue-block');
-    for (const line of block) bwrap.appendChild(storySpeakerRow(line));
-    body.appendChild(bwrap);
-  }
-  panel.appendChild(body);
-  panel.appendChild(div('row-center', btn('Close', () => overlay.remove(), 'primary')));
-  overlay.appendChild(panel);
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
-  showOverlay(overlay);
-}
-
-// ---------- Party modal ----------
-function storyPartyModal() {
-  const story = ensureStory();
-  if (!story) return;
-  document.querySelectorAll('.story-party-overlay').forEach(o => o.remove());
-  const active = Story.activeParty(story);
-  const overlay = div('overlay story-party-overlay');
-  const panel = div('overlay-panel story-party-panel');
-  const head = div('story-modal-head');
-  head.appendChild(h('h3', 'accent', `👥 Party — ${active.length}/4 active · ${story.roster.length} in roster`));
-  head.appendChild(btn('✕', () => overlay.remove(), 'subtle story-close'));
-  panel.appendChild(head);
-  panel.appendChild(h('p', 'muted', 'Your hero always fights. Bring up to 3 companions (4 total); everyone else waits at camp and can be swapped in any time.'));
-  const grid = div('grid story-party-grid');
-  for (const c of story.roster) {
-    const isHero = c.id === story.heroId || c.hero;
-    const isActive = isHero || story.active.includes(c.id);
-    const card = div('card story-party-card' + (isActive ? ' active' : ''));
-    card.appendChild(h('div', 'card-title', `${c.hero ? '👑 ' : ''}${c.name}`));
-    const sub = c.cls && c.cls.subclasses && c.cls.subclasses[c.subclassId];
-    card.appendChild(h('div', 'card-sub', `Lv${c.level} ${c.cls ? c.cls.name : c.classId}${sub ? ' · ' + sub.name : ''}${c.storyTitle ? ' · ' + c.storyTitle : ''}`));
-    const hpTrack = div('story-hp-track');
-    const hpFill = div('story-hp-fill');
-    hpFill.style.width = `${clamp((c.hp / c.maxHp) * 100, 0, 100)}%`;
-    hpTrack.appendChild(hpFill);
-    card.appendChild(hpTrack);
-    card.appendChild(h('div', 'story-hp-text', `❤ ${c.hp}/${c.maxHp} HP · ${c.dead ? 'Fallen' : (isActive ? '⚔ Active' : '⛺ At camp')}`));
-    if (isHero) card.appendChild(div('row-center', h('span', 'badge', '👑 Hero — always in the fight')));
-    else {
-      card.appendChild(btn(isActive ? '⛺ Stay at Camp' : '⚔ Join Active Party', () => {
-        const res = Story.toggleStoryActive(story, c.id);
-        toast(res.msg || (res.ok ? 'Party updated.' : 'Cannot change party.'));
-        if (res.ok) storyPartyModal();
-      }));
-    }
-    grid.appendChild(card);
-  }
-  panel.appendChild(grid);
-  panel.appendChild(div('row-center', btn('Close', () => overlay.remove(), 'primary')));
-  overlay.appendChild(panel);
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
-  showOverlay(overlay);
-}
-
-// ---------- Camp modal (long rest + banter) ----------
-function storyCampModal() {
-  const story = ensureStory();
-  if (!story) return;
-  document.querySelectorAll('.story-camp-overlay').forEach(o => o.remove());
-  const overlay = div('overlay story-camp-overlay');
-  const panel = div('overlay-panel story-camp-panel');
-  const head = div('story-modal-head');
-  head.appendChild(h('h3', 'accent', `🔥 Camp — ${story.roster.length} in the party`));
-  head.appendChild(btn('✕', () => overlay.remove(), 'subtle story-close'));
-  panel.appendChild(head);
-  panel.appendChild(h('p', 'center muted', `The fire crackles in the quiet between chapters. Long rests taken: ${story.rests || 0}.`));
-
-  const roster = div('story-camp-roster');
-  for (const c of story.roster) {
-    const row = div('story-camp-row');
-    row.appendChild(h('span', 'story-camp-name', `${c.hero ? '👑 ' : ''}${c.name}`));
-    row.appendChild(h('span', 'story-camp-hp' + (c.hp < c.maxHp ? ' hurt' : ''), `❤ ${c.hp}/${c.maxHp} · Lv${c.level}`));
-    roster.appendChild(row);
-  }
-  panel.appendChild(roster);
-  panel.appendChild(div('row-center', btn('🔥 Long Rest — heal everyone', () => {
-    Story.longRestStory(story);
-    toast('The party takes a long rest — everyone is fully healed.');
-    overlay.remove();
-    storyScreen();
-  }, 'primary')));
-
-  const bwrap = div('story-banter');
-  bwrap.appendChild(h('div', 'story-banter-title', '🎭 Camp banter from the road'));
-  const blines = div('story-banter-lines');
-  bwrap.appendChild(blines);
-  let lastBanter = -1;
-  const showBanter = () => {
-    blines.innerHTML = '';
-    if (!STORY_BANTER.length) { blines.appendChild(h('div', 'muted', 'A quiet night.')); return; }
-    let idx = Math.floor(Math.random() * STORY_BANTER.length);
-    if (STORY_BANTER.length > 1 && idx === lastBanter) idx = (idx + 1) % STORY_BANTER.length;
-    lastBanter = idx;
-    for (const line of (STORY_BANTER[idx].lines || [])) blines.appendChild(storySpeakerRow(line));
-  };
-  showBanter();
-  bwrap.appendChild(div('row-center', btn('🎭 Another tale', showBanter, 'subtle')));
-  panel.appendChild(bwrap);
-
-  panel.appendChild(div('row-center', btn('Close', () => overlay.remove(), 'primary subtle')));
-  overlay.appendChild(panel);
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
-  showOverlay(overlay);
+  if (!story || !Story.currentStoryScene(story)) { storyOriginScreen(); return; }
+  exploreStory({
+    story: ensureStory,
+    screen,
+    overlay: showOverlay,
+    toast,
+    title: titleScreen,
+    battle: startStoryBattle,
+    ending: storyEndingScreen,
+  });
 }
 
 // ---------- Story battles ----------
-function startStoryBattle() {
+function startStoryBattle(skirmish) {
   const story = ensureStory();
   if (!story) return;
-  const scene = Story.currentStoryScene(story);
+  const scene = skirmish || Story.currentStoryScene(story);
   if (!scene || !scene.encounter) return;
   const rng = makeRng();
   const spec = Story.buildStoryBattleSpec(story, scene);
@@ -6103,7 +5832,7 @@ function startStoryBattle() {
   Combat.spawnStoryEncounter(combat, spec.party, spec, rng);
   G.walk = null;
   G.combat = combat;
-  G.storyBattle = { sceneId: scene.id, snapshot, spec };
+  G.storyBattle = { sceneId: scene.id, snapshot, spec, skirmish: skirmish || null };
   Audio.play('combat/start', { vol: 0.9, delay: 250 });
   combatScreen();
 }
@@ -6115,9 +5844,10 @@ function storyBattleVictory() {
   G.storyBattle = null;
   G.combat = null;
   if (!sb || !story) { storyScreen(); return; }
-  const scene = Story.getStoryScene(sb.sceneId);
+  const scene = sb.skirmish || Story.getStoryScene(sb.sceneId);
   Story.syncPartyAfterStoryCombat(story, combat);
-  const result = scene ? Story.resolveStoryBattleVictory(story, scene) : { outcome: {}, applied: {}, nextId: null, text: '' };
+  const result = sb.skirmish ? StoryWorld.resolveSkirmish(story, sb.skirmish)
+    : scene ? Story.resolveStoryBattleVictory(story, scene) : { outcome: {}, applied: {}, nextId: null, text: '' };
 
   Audio.sting('music/victory', { vol: 0.85 });
   const root = div('screen-center story-battle-result');
@@ -6149,7 +5879,7 @@ function storyBattleDefeat() {
   const sb = G.storyBattle;
   G.storyBattle = null;
   G.combat = null;
-  const scene = sb ? Story.getStoryScene(sb.sceneId) : null;
+  const scene = sb ? (sb.skirmish || Story.getStoryScene(sb.sceneId)) : null;
   Audio.sting('music/defeat', { vol: 0.85 });
   const root = div('screen-center story-battle-defeat');
   root.appendChild(h('div', 'story-kicker', scene ? scene.title : 'STORY MODE'));
@@ -6161,10 +5891,10 @@ function storyBattleDefeat() {
   const row = div('row-center');
   row.appendChild(btn('⚔ Retry Battle', () => {
     if (sb) Story.restoreStorySnapshot(G, sb.snapshot);
-    startStoryBattle();
+    startStoryBattle(sb && sb.skirmish);
   }, 'primary huge'));
   row.appendChild(btn('📖 Return to Story', () => {
-    if (sb) Story.restoreStorySnapshot(G, sb.snapshot);
+    if (sb) { Story.restoreStorySnapshot(G, sb.snapshot); calmFoes(sb.sceneId); }
     storyScreen();
   }, ''));
   root.appendChild(row);

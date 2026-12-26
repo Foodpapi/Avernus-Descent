@@ -1,0 +1,2329 @@
+diff --git a/CONTEXT_LOG.md b/CONTEXT_LOG.md
+index 904f31e..62470bd 100644
+--- a/CONTEXT_LOG.md
++++ b/CONTEXT_LOG.md
+@@ -908,3 +908,16 @@ check_hd appearance_test` + `headless.js`.
+ **Verification:** `node tools/story_test.mjs` pass; `npm test` pass (full battery, including headless sim 10W/30L). `node tools/build.js` pass. Bumped `index.html` cache stamp `?v=73` -> `?v=74`.
+ 
+ **Hard refresh:** Ctrl+Shift+R (cache stamp is now `?v=74`).
++
++## 2026-12-26 — Story Mode rebuilt as an explorable RPG (`?v=75`)
++
++**Root cause / goal:** Story Mode read like a book (text screens with buttons). It now plays like a game. Descent (roguelike) mode is unchanged.
++
++**What changed:**
++- New `src/data/story_world.js` (36 areas, scene cast, lore, bystanders), `src/game/story_world.js` (seeded maps, camp, chests, shop, potions, optional skirmishes) and `src/ui_story.js` (walkable isometric overworld, followers, aggro, dialogue box with animated d20, camp, pack, party, journal, world map).
++- `src/ui.js`: old story screens/modals replaced by a call into `ui_story.js`; story battles accept optional skirmishes.
++- `style.css`: appended "Story Mode RPG" block.
++- `src/game/story.js` is unchanged, so scenes, checks, flags, battles and the save key are as before. New per-save side state lives in `story.rpg`.
++- `tools/story_test.mjs`: overworld tests plus a full-campaign walkthrough to the ending.
++
++**Known gap:** the story-only bestiary (54 entries) has no `assets/units/monster_*.png`, so those enemies show as procedural sprites on the map and in battle.
+diff --git a/index.html b/index.html
+index 3939c08..0cec842 100644
+--- a/index.html
++++ b/index.html
+@@ -10,6 +10,6 @@
+ <div id="app">
+   <div id="ui"></div>
+ </div>
+-<script type="module" src="src/main.js?v=74"></script>
++<script type="module" src="src/main.js?v=75"></script>
+ </body>
+ </html>
+diff --git a/src/data/story_world.js b/src/data/story_world.js
+new file mode 100644
+index 0000000..169507a
+--- /dev/null
++++ b/src/data/story_world.js
+@@ -0,0 +1,176 @@
++// Story Mode overworld: how the campaign's scenes are laid out as places you
++// can walk around. Pure data — the campaign itself (scenes, choices, battles,
++// flags) still lives in the story_*.js files and src/game/story.js.
++
++// theme: iso theme / floor location · layout: road | hall | cave | town | arena
++// foes: an optional roaming skirmish · shop: a merchant trades here
++const Z = (id, name, act, theme, layout, scenes, extra = {}) => ({ id, name, act, theme, layout, scenes: scenes.split(' '), ...extra });
++
++export const ZONES = [
++  Z('voidcrawler', 'The Voidcrawler', 'prologue', 'avernus', 'hall', 'prologue_1_wake prologue_2_mindflayer prologue_3_shadowheart prologue_4_zhalk'),
++  Z('shore', 'Shattered Shore', 'act1', 'forest', 'road', 'prologue_5_crash a1_beach a1_astarion a1_gale', { water: true, foes: ['goblin_raider', 'wolf'] }),
++  Z('crypt', 'The Mossy Crypt', 'act1', 'dungeon', 'hall', 'a1_ruins_crypt a1_crypt_fight a1_crypt_withers', { foes: ['skeleton', 'skeleton'] }),
++  Z('enclave_road', 'Road to the Enclave', 'act1', 'forest', 'road', 'a1_laezel_cage a1_grove_gate', { foes: ['goblin_raider', 'goblin_raider'] }),
++  Z('enclave', 'The Verdant Enclave', 'act1', 'forest', 'town', 'a1_grove a1_kagha a1_kagha_saved a1_nettie a1_dammon a1_ethel_grove a1_karlach_engine a1_celebration', { shop: 'Trader Arron' }),
++  Z('owlbear', 'The Owlbear Cave', 'act1', 'forest', 'cave', 'a1_owlbear a1_owlbear_fight a1_owlbear_cub_scene', { foes: ['wolf', 'wolf'] }),
++  Z('witherfall', 'Witherfall Hamlet', 'act1', 'ruins', 'town', 'a1_village a1_spider_cave', { foes: ['giant_spider', 'giant_spider'] }),
++  Z('wetlands', 'Sunlit Wetlands', 'act1', 'fey', 'road', 'a1_hag a1_hag_lair a1_mayrina', { water: true, foes: ['wolf', 'harpy'] }),
++  Z('wanderer', "The Wanderer's Road", 'act1', 'mountain_pass', 'road', 'a1_risen_road a1_waukeens a1_zhentarim a1_karlach', { foes: ['gnoll_warrior', 'gnoll_warrior'], shop: 'Wandering Peddler' }),
++  Z('goblin_camp', 'The Goblin Camp', 'act1', 'ruins', 'town', 'a1_goblin_camp_gate a1_goblin_gate_fight a1_goblin_camp a1_halsin_pens a1_gut a1_gut_fight a1_ragzlin a1_minthara a1_minthara_guards a1_minthara_kill', { foes: ['goblin_raider', 'goblin_raider', 'wolf'] }),
++  Z('underdark', 'The Underdark', 'act1_underdark', 'dungeon', 'cave', 'a1_underdark_entry a1_underdark_outpost a1_underdark_tower', { foes: ['duergar_guard', 'duergar_guard'] }),
++  Z('myconid', 'The Myconid Colony', 'act1_underdark', 'fey', 'cave', 'a1_underdark_colony a1_underdark_glut a1_underdark_duergar a1_sussur a1_bulette', { shop: 'Derryth the Forager', foes: ['hook_horror'] }),
++  Z('grymforge', 'Anvilforge', 'act1_underdark', 'dungeon', 'hall', 'a1_grymforge_docks a1_nere a1_nere_confront a1_nere_fight a1_gnomes_saved a1_nere_ally a1_grymforge a1_grym', { water: true, foes: ['duergar_guard', 'duergar_guard'] }),
++  Z('pass', 'The Mountain Pass', 'act1_creche', 'mountain_pass', 'road', 'a1_mountain_pass a1_gith_patrol_fight a1_monastery', { foes: ['githyanki_warrior'] }),
++  Z('aetherhold', 'Aetherhold', 'act1_creche', 'dungeon', 'hall', 'a1_creche a1_creche_inquisitor a1_creche_fight a1_blood_lathander', { foes: ['githyanki_warrior', 'githyanki_warrior'] }),
++  Z('gloam', 'The Gloam-Cursed Lands', 'act2', 'ruins', 'road', 'a2_shadow_lands', { foes: ['shadow', 'shadow'] }),
++  Z('last_ember', 'Last Ember Inn', 'act2', 'tavern', 'town', 'a2_last_light a2_isobel a2_dammon_engine', { shop: 'Quartermaster Talli' }),
++  Z('ruined_road', 'The Ruined Road', 'act2', 'forest', 'road', 'a2_moonlantern a2_moonlantern_pixie', { foes: ['shadow', 'shadow', 'shadow'] }),
++  Z('morrowmere', 'Morrowmere', 'act2', 'town', 'town', 'a2_reithwin a2_tollhouse a2_tollhouse_fight a2_waning_moon a2_waning_moon_fight a2_house_of_healing a2_malus_fight a2_art_cullagh a2_curse a2_oliver', { foes: ['shadow', 'shadow', 'skeleton'] }),
++  Z('duskrise', 'Duskrise Spire', 'act2', 'dungeon', 'hall', 'a2_towers a2_prisoners a2_minthara_rescue a2_minthara_free', { shop: 'Lann Tarv, Quartermaster', foes: ['duergar_guard', 'shadow'] }),
++  Z('gauntlet', 'The Gauntlet of Nyxa', 'act2', 'dungeon', 'hall', 'a2_mausoleum a2_gauntlet a2_yurgir a2_yurgir_fight a2_balthazar a2_balthazar_fight', { foes: ['shadow', 'shadow', 'skeleton'] }),
++  Z('gloamrealm', 'The Gloamrealm', 'act2', 'fey', 'arena', 'a2_nightsong a2_nightsong_spared a2_nightsong_killed'),
++  Z('rooftop', 'Duskrise Rooftop', 'act2', 'dungeon', 'arena', 'a2_moonrise_assault'),
++  Z('colony', 'The Mind Flayer Colony', 'act2', 'dungeon', 'cave', 'a2_colony a2_myrkul', { foes: ['mind_flayer_story'] }),
++  Z('brackenford', "Brackenford", 'act3', 'town', 'town', 'a3_rivington a3_circus a3_wyrms_crossing a3_raphael_contract a3_coronation', { shop: 'Gate Market', foes: ['cultist', 'cultist', 'bandit'] }),
++  Z('lower_city', 'The Lower City', 'act3', 'town', 'town', 'a3_elfsong a3_sorcerous a3_lorroakan_fight a3_gale_annals a3_jaheira a3_minsc', { shop: 'Guild Fence', foes: ['thug', 'thug', 'bandit'] }),
++  Z('vayne', 'Vayne Palace', 'act3', 'dungeon', 'hall', 'a3_cazador a3_astarion_choice', { foes: ['wight', 'shadow'] }),
++  Z('sorrow', 'The House of Sorrow', 'act3', 'dungeon', 'hall', 'a3_grief a3_shadowheart_parents', { foes: ['cultist', 'shadow'] }),
++  Z('refuge', 'The House of Refuge', 'act3', 'tavern', 'hall', 'a3_house_hope a3_raphael', { shop: 'Veska the Diabolist' }),
++  Z('foundry', 'The Iron Hold & Foundry', 'act3', 'town', 'hall', 'a3_iron_throne a3_steel_foundry', { water: true, foes: ['steel_watcher'] }),
++  Z('deeps', 'The Deeps Below', 'act3', 'dungeon', 'cave', 'a3_ansur a3_sarevok a3_orin a3_orin_fight', { foes: ['skeleton', 'wight', 'skeleton'] }),
++  Z('drakes_rock', "Drake's Rock", 'act3', 'town', 'arena', 'a3_gortash'),
++  Z('underdeep', 'The Underdeep', 'endgame', 'dungeon', 'road', 'end_prep', { shop: 'The Last Merchant' }),
++  Z('astral', 'The Astral Shard', 'endgame', 'fey', 'arena', 'end_key_choice'),
++  Z('citadel', 'The High Citadel', 'endgame', 'town', 'road', 'end_brain end_ascent', { foes: ['cultist', 'cultist'] }),
++  Z('voidbrain', 'Atop the Voidbrain', 'endgame', 'avernus', 'arena', 'end_netherbrain end_choice ending_epilogue'),
++];
++
++export const ZONE_MAP = Object.fromEntries(ZONES.map(z => [z.id, z]));
++
++// Who (or what) you walk up to in each scene without a battle.
++//   who: a companion id, an NPC id from story_chars.js, or null for an object
++//   icon: what an object looks like · name: its tag · verb: the prompt
++const P = (who, verb, name) => ({ who, verb, name });
++const O = (icon, name, verb = 'Examine') => ({ who: null, icon, name, verb });
++
++export const SCENE_CAST = {
++  prologue_1_wake: O('🫧', 'Your Pod', 'Wake'),
++  prologue_3_shadowheart: P('shadowheart', 'Approach'),
++  prologue_5_crash: P('laezel', 'Wake'),
++  a1_beach: P('shadowheart', 'Talk to'),
++  a1_astarion: P('astarion', 'Approach'),
++  a1_gale: O('🌀', 'Rippling Portal'),
++  a1_ruins_crypt: P('barton', 'Confront'),
++  a1_crypt_withers: O('⚰️', 'Ornate Sarcophagus', 'Open'),
++  a1_laezel_cage: P('laezel', 'Approach'),
++  a1_grove: P('zevlor', 'Talk to'),
++  a1_kagha: P('kagha', 'Confront'),
++  a1_kagha_saved: P('zevlor', 'Talk to'),
++  a1_nettie: P('nettie', 'Talk to'),
++  a1_dammon: P('dammon', 'Talk to'),
++  a1_ethel_grove: P('auntie_ethel', 'Talk to'),
++  a1_owlbear: O('🦉', 'Owlbear Mother', 'Approach'),
++  a1_owlbear_cub_scene: O('🐣', 'Owlbear Cub', 'Comfort'),
++  a1_hag: P('auntie_ethel', 'Approach'),
++  a1_mayrina: P('mayrina', 'Talk to'),
++  a1_waukeens: O('🔥', 'Burning Inn', 'Enter'),
++  a1_zhentarim: O('📦', 'Cartel Agent', 'Talk to the'),
++  a1_karlach_engine: P('karlach', 'Talk to'),
++  a1_goblin_camp_gate: P('olak', 'Approach'),
++  a1_goblin_camp: P('volo', 'Talk to'),
++  a1_gut: P('priestess_gut', 'Talk to'),
++  a1_minthara: P('minthara', 'Confront'),
++  a1_celebration: O('🍷', 'Celebration Fire', 'Join the'),
++  a1_underdark_entry: O('🌙', 'Moon Puzzle', 'Solve the'),
++  a1_underdark_tower: P('bernard', 'Talk to'),
++  a1_underdark_colony: P('spaw', 'Commune with'),
++  a1_underdark_glut: P('glut', 'Talk to'),
++  a1_sussur: O('🌳', 'Hushwood Tree'),
++  a1_grymforge_docks: O('⛵', 'Old Ferry', 'Board the'),
++  a1_nere: P('nere', 'Answer'),
++  a1_nere_confront: P('nere', 'Face'),
++  a1_gnomes_saved: P('wulbren', 'Talk to'),
++  a1_nere_ally: P('nere', 'Follow'),
++  a1_grymforge: O('⚒️', 'Adamantine Forge', 'Approach the'),
++  a1_mountain_pass: P('voss', 'Parley with'),
++  a1_monastery: O('⛪', 'Monastery Doors', 'Enter through the'),
++  a1_creche: O('🪑', 'The Zaith’isk', 'Approach'),
++  a1_creche_inquisitor: P('vlaakith', 'Face'),
++  a1_blood_lathander: O('✨', 'Sunlit Altar', 'Approach the'),
++  a2_shadow_lands: P('shadowheart', 'Talk to'),
++  a2_last_light: P('jaheira', 'Talk to'),
++  a2_dammon_engine: P('dammon', 'Talk to'),
++  a2_moonlantern_pixie: O('🏮', 'Moonlantern', 'Open the'),
++  a2_reithwin: O('🪧', 'Town Signpost', 'Read the'),
++  a2_tollhouse: P('gerringothe', 'Confront'),
++  a2_waning_moon: P('thisobald', 'Drink with'),
++  a2_house_of_healing: P('malus', 'Confront'),
++  a2_art_cullagh: P('art_cullagh', 'Wake'),
++  a2_towers: P('zrell', 'Report to'),
++  a2_prisoners: P('wulbren', 'Talk to'),
++  a2_minthara_rescue: O('🚪', 'Barred Cell', 'Look into the'),
++  a2_minthara_free: P('minthara', 'Free'),
++  a2_mausoleum: O('🏛️', 'Mausoleum Door', 'Open the'),
++  a2_gauntlet: O('🗿', 'Trial Mosaic', 'Study the'),
++  a2_yurgir: P('yurgir', 'Parley with'),
++  a2_balthazar: P('balthazar', 'Talk to'),
++  a2_nightsong: P('dame_aylin', 'Approach'),
++  a2_nightsong_spared: P('dame_aylin', 'Talk to'),
++  a2_nightsong_killed: P('shadowheart', 'Talk to'),
++  a2_colony: P('mizora', 'Approach'),
++  a3_rivington: O('🏙️', 'City Overlook', 'Survey the'),
++  a3_circus: O('🎪', 'Circus Stage', 'Watch the'),
++  a3_wyrms_crossing: P('ninefingers', 'Talk to'),
++  a3_raphael_contract: P('raphael', 'Meet'),
++  a3_coronation: P('gortash', 'Approach'),
++  a3_elfsong: O('🎶', 'Evensong Hearth', 'Settle in at the'),
++  a3_sorcerous: P('lorroakan', 'Confront'),
++  a3_gale_annals: O('📖', 'Annals of Kaelor', 'Open the'),
++  a3_jaheira: P('jaheira', 'Talk to'),
++  a3_astarion_choice: P('astarion', 'Talk to'),
++  a3_shadowheart_parents: P('shadowheart', 'Talk to'),
++  a3_house_hope: P('helsik', 'Talk to'),
++  a3_iron_throne: P('ravengard', 'Reach'),
++  a3_orin: P('orin', 'Confront'),
++  end_prep: P('emperor', 'Speak with'),
++  end_key_choice: P('orpheus', 'Stand before'),
++  end_choice: O('🧠', 'The Exposed Brain', 'Decide the fate of'),
++};
++
++// Sprites for named people who are not companions: [race, class] or a monster.
++export const NPC_LOOKS = {
++  withers: { monster: 'skeleton' }, zevlor: ['tiefling_asmodeus', 'paladin'], kagha: ['wood_elf', 'druid'],
++  nettie: ['hill_dwarf', 'druid'], dammon: ['tiefling_asmodeus', 'fighter'], auntie_ethel: ['human', 'warlock'],
++  mayrina: ['human', 'bard'], volo: ['human', 'bard'], priestess_gut: { monster: 'goblin' }, olak: { monster: 'goblin' },
++  barton: { monster: 'bandit' }, bernard: ['human', 'monk'], spaw: ['gnome', 'druid'], glut: ['gnome', 'sorcerer'],
++  nere: ['drow', 'rogue'], wulbren: ['gnome', 'rogue'], voss: ['human', 'fighter'], vlaakith: ['high_elf', 'wizard'],
++  jaheira: ['halfelf_wood', 'druid'], gerringothe: ['human', 'sorcerer'], thisobald: { monster: 'ogre' },
++  malus: ['human', 'warlock'], art_cullagh: ['human', 'fighter'], zrell: ['half_orc', 'warlock'],
++  yurgir: { monster: 'bearded_devil' }, balthazar: ['human', 'wizard'], dame_aylin: ['human', 'paladin'],
++  mizora: ['tiefling_asmodeus', 'warlock'], ninefingers: ['halfling', 'rogue'], raphael: ['tiefling_asmodeus', 'bard'],
++  gortash: ['human', 'warlock'], lorroakan: ['human', 'wizard'], helsik: ['human', 'sorcerer'],
++  ravengard: ['human', 'fighter'], orin: ['half_orc', 'rogue'], emperor: { monster: 'mind_flayer' },
++  orpheus: ['human', 'monk'],
++};
++
++// Original flavour for the things you can poke at between story beats.
++export const LORE = {
++  prologue: ['A torn membrane still twitches. Whatever grew here was not born — it was assembled.', 'Scratches on a pod wall: someone counted the hours until they stopped counting.'],
++  act1: ['A scout’s marker carved into bark points away from the goblin drums.', 'A child’s wooden sword, dropped in a hurry. The hilt is still wrapped in red thread.', 'Cold ashes and three bedrolls. Whoever camped here left before dawn and did not come back.'],
++  act1_underdark: ['Glowing lichen traces an old trade road nobody has walked in a century.', 'A rusted miner’s lamp. Its owner scratched a tally of days into the brass.'],
++  act1_creche: ['A broken practice blade, its edge notched by someone very patient and very angry.', 'Faded sun mosaics. One tile has been carefully pried loose and taken.'],
++  act2: ['A lantern, long dead. The glass is fogged from the inside.', 'A family table set for four. The dust on it is undisturbed.'],
++  act3: ['A broadsheet promises the city has never been safer. Someone has drawn horns on the headline.', 'A refugee’s bundle with a tag: a name, a street, and the word "soon".'],
++  endgame: ['The stone hums. Thousands of people are dreaming the same dream above you.', 'Someone has chalked "STILL HERE" on the wall, very large.'],
++};
++
++export const BYSTANDERS = {
++  enclave: [['Tiefling Lookout', 'halfling', 'rogue', 'Keep your head low past the gate. Goblins throw further than they look.'], ['Druid Acolyte', 'wood_elf', 'druid', 'The trader by the path buys in coin and sells in potions. Take the potions.']],
++  last_ember: [['Greycloak Sentry', 'human', 'fighter', 'Stay in the light. I have said it forty times tonight and I will say it again.']],
++  brackenford: [['Dock Porter', 'hill_dwarf', 'fighter', 'Iron Watchers on one side, refugees on the other. Guess which side gets fed.']],
++  lower_city: [['Street Urchin', 'halfling', 'rogue', 'I know every alley. Knowing is free. Showing costs.']],
++  goblin_camp: [['Bored Goblin', null, 'goblin', 'You smell important. Important people go to the big room. Go bother them.']],
++  myconid: [['Deep Gnome Refugee', 'gnome', 'rogue', 'Mind the spores. Friendly spores, mostly.']],
++};
++
++export const ACT_LEVEL = { prologue: 1, act1: 1, act1_underdark: 2, act1_creche: 2, act2: 3, act3: 4, endgame: 5 };
+diff --git a/src/game/story_world.js b/src/game/story_world.js
+new file mode 100644
+index 0000000..cdff522
+--- /dev/null
++++ b/src/game/story_world.js
+@@ -0,0 +1,285 @@
++// Story Mode overworld rules: zone maps, where things stand, loot, the shop,
++// out-of-battle items and optional skirmishes. No DOM in here.
++
++import { makeRng, hashString, uid } from '../rng.js';
++import { ZONES, ZONE_MAP, SCENE_CAST, LORE, BYSTANDERS, ACT_LEVEL } from '../data/story_world.js';
++import { STORY_SCENES } from '../data/story_campaign.js';
++import { CONSUMABLES, WEAPONS, ARMORS } from '../data/items.js';
++import { applyStoryEffect, persistStory, storyLevel } from './story.js';
++
++export const MAP_W = 20, MAP_H = 14;
++export const CAMP_ID = 'camp';
++
++const SCENE_ZONE = {};
++for (const z of ZONES) for (const id of z.scenes) SCENE_ZONE[id] = z.id;
++
++export function zoneOfScene(sceneId) { return SCENE_ZONE[sceneId] || ZONES[0].id; }
++
++export function rpgState(story) {
++  const r = story.rpg || (story.rpg = {});
++  r.opened = r.opened || {};
++  r.done = r.done || {};
++  if (!r.zone || (r.zone !== CAMP_ID && !ZONE_MAP[r.zone])) r.zone = zoneOfScene(story.sceneId);
++  return r;
++}
++
++export function zoneInfo(zoneId) {
++  if (zoneId === CAMP_ID) return { id: CAMP_ID, name: 'Your Camp', theme: 'forest', layout: 'arena', scenes: [], act: null };
++  return ZONE_MAP[zoneId] || ZONES[0];
++}
++
++const PROPS = {
++  forest: ['tree', 'tree', 'tree', 'bush', 'log', 'stump'],
++  dungeon: ['pillar', 'rubble', 'sarcophagus', 'brazier', 'rubble'],
++  ruins: ['pillar', 'rubble', 'statue', 'vine', 'bush'],
++  fey: ['tree', 'mushroom', 'mushroom', 'bush', 'stone_circle'],
++  mountain_pass: ['rock', 'boulder', 'rock', 'gravel'],
++  town: ['house', 'house', 'cart', 'barrel', 'fountain'],
++  tavern: ['table', 'table', 'barrel', 'chair', 'hearth'],
++  avernus: ['pillar', 'rubble', 'brazier', 'chain', 'rock'],
++};
++
++/**
++ * The same zone always builds the same map. A trail runs from the entrance to
++ * the far exit; every point of interest hangs off it by a cleared spur, so
++ * nothing can ever be walled in.
++ */
++export function buildZone(zoneId) {
++  const zone = zoneInfo(zoneId);
++  const rng = makeRng(hashString('zone:' + zone.id));
++  const w = MAP_W, h = MAP_H;
++  const cells = [];
++  for (let y = 0; y < h; y++) {
++    cells.push([]);
++    for (let x = 0; x < w; x++) {
++      const edge = x === 0 || y === 0 || x === w - 1 || y === h - 1;
++      cells[y].push({ obstacle: edge ? 'wall' : null, hazard: null });
++    }
++  }
++  const clear = new Set();
++  const open = (x, y) => {
++    if (x < 1 || y < 1 || x > w - 2 || y > h - 2) return;
++    clear.add(y * w + x);
++    cells[y][x].obstacle = null; cells[y][x].hazard = null;
++  };
++  const trail = [];
++  const carve = (a, b, keep) => {
++    let { x, y } = a;
++    const step = () => { open(x, y); if (keep) keep.push({ x, y }); };
++    step();
++    while (x !== b.x) { x += Math.sign(b.x - x); step(); }
++    while (y !== b.y) { y += Math.sign(b.y - y); step(); }
++  };
++
++  // scenery first, then the trail is cut through it
++  const props = PROPS[zone.theme] || PROPS.dungeon;
++  const count = { road: 44, cave: 56, town: 30, hall: 12, arena: 14 }[zone.layout] || 30;
++  for (let i = 0; i < count; i++) {
++    const x = rng.int(1, w - 2), y = rng.int(1, h - 2);
++    cells[y][x].obstacle = rng.pick(props);
++  }
++  if (zone.layout === 'hall') {
++    for (let x = 3; x < w - 3; x += 4) for (let y = 3; y < h - 2; y += 4) cells[y][x].obstacle = 'pillar';
++  }
++  if (zone.water) {
++    for (let i = 0; i < 3; i++) {
++      const px = rng.int(2, w - 6), py = rng.int(2, h - 5);
++      for (let y = py; y < py + 3; y++) for (let x = px; x < px + 4; x++) { cells[y][x].obstacle = null; cells[y][x].hazard = 'water'; }
++    }
++  }
++
++  const entry = { x: 2, y: h - 3 };
++  const exit = { x: w - 3, y: 2 };
++  const turns = [entry,
++    { x: rng.int(5, 7), y: rng.int(5, 8) },
++    { x: rng.int(11, 14), y: rng.int(6, 9) },
++    exit];
++  for (let i = 0; i + 1 < turns.length; i++) carve(turns[i], turns[i + 1], trail);
++
++  // Spots: off the trail by two tiles, spread from entrance to exit.
++  const taken = [entry, exit];
++  const far = (p, d) => taken.every(q => Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y)) >= d);
++  const spotNear = (at) => {
++    const anchor = trail[Math.min(trail.length - 1, Math.max(0, at))];
++    const tries = [[0, -2], [0, 2], [2, 0], [-2, 0], [2, -2], [-2, 2], [0, -3], [0, 3], [3, 0], [-3, 0], [2, 2], [-2, -2]];
++    for (const gap of [3, 2]) {
++      for (const [dx, dy] of rng.shuffle(tries)) {
++        const p = { x: anchor.x + dx, y: anchor.y + dy };
++        if (p.x < 2 || p.y < 2 || p.x > w - 3 || p.y > h - 3 || !far(p, gap)) continue;
++        if (trail.some(t => t.x === p.x && t.y === p.y)) continue;
++        return { p, anchor };
++      }
++    }
++    return null;
++  };
++  const place = (frac) => {
++    let found = null;
++    for (let k = 0; k < trail.length && !found; k++) {
++      const base = Math.round(frac * (trail.length - 1));
++      found = spotNear(base + (k % 2 ? -1 : 1) * Math.ceil(k / 2));
++    }
++    const p = found ? found.p : { x: 3 + taken.length % 12, y: 3 };
++    if (found) carve(found.anchor, p, null);
++    for (let y = p.y - 1; y <= p.y + 1; y++) for (let x = p.x - 1; x <= p.x + 1; x++) open(x, y);
++    taken.push(p);
++    return p;
++  };
++
++  // Scenes that share a location share a spot.
++  const places = [...new Set(zone.scenes.map(id => (STORY_SCENES[id] || {}).location || id))];
++  const byPlace = {};
++  places.forEach((name, i) => { byPlace[name] = place((i + 1) / (places.length + 1)); });
++  const sceneSpots = {};
++  for (const id of zone.scenes) sceneSpots[id] = byPlace[(STORY_SCENES[id] || {}).location || id];
++
++  const extras = [];
++  const add = (type, extra, frac) => extras.push({ type, key: `${zone.id}:${type}:${extras.length}`, ...place(frac), ...extra });
++  if (zone.id !== CAMP_ID) {
++    if (zone.shop) add('shop', { name: zone.shop }, 0.12);
++    add('chest', {}, rng.rand());
++    add('chest', {}, rng.rand());
++    const lore = LORE[zone.act] || LORE.act1;
++    add('lore', { text: lore[hashString(zone.id) % lore.length] }, rng.rand());
++    for (const [name, race, cls, line] of BYSTANDERS[zone.id] || []) add('bystander', { name, race, cls, line }, rng.rand());
++    if (zone.foes) add('skirmish', { enemies: zone.foes }, 0.5 + rng.rand() * 0.4);
++  }
++
++  return { id: zone.id, zone, w, h, cells, entry, exit, sceneSpots, extras, trail };
++}
++
++export function buildCamp() {
++  const map = buildZone(CAMP_ID);
++  for (let y = 1; y < map.h - 1; y++) for (let x = 1; x < map.w - 1; x++) {
++    const inside = x >= 4 && x <= 15 && y >= 3 && y <= 11;
++    const trail = map.trail.some(t => t.x === x && t.y === y);
++    map.cells[y][x] = { obstacle: inside || trail ? null : ((x * 7 + y * 11) % 5 < 2 ? 'tree' : null), hazard: null };
++  }
++  map.entry = { x: 10, y: 10 };
++  map.fire = { x: 10, y: 7 };
++  map.merchant = { x: 14, y: 4 };
++  map.memberSpots = [[8, 7], [12, 7], [10, 5], [8, 5], [12, 5], [7, 9], [13, 9], [6, 6], [14, 7], [6, 4]].map(([x, y]) => ({ x, y }));
++  return map;
++}
++
++export function castFor(sceneId) {
++  return SCENE_CAST[sceneId] || null;
++}
++
++// ───────────────────────────── LOOT / SHOP ─────────────────────────────
++function makeConsumable(id) {
++  const d = CONSUMABLES[id];
++  return { uid: uid(), id, name: d.name, kind: d.kind, desc: d.desc, persistent: false };
++}
++
++export function addConsumable(char, id) {
++  if (!CONSUMABLES[id]) return false;
++  (char.inventory || (char.inventory = [])).push(makeConsumable(id));
++  return true;
++}
++
++const tier = (zoneId) => ACT_LEVEL[zoneInfo(zoneId).act] || 1;
++
++/** Open a chest once. Returns what was inside, or null if already looted. */
++export function openChest(story, zoneId, key, hero) {
++  const r = rpgState(story);
++  if (r.opened[key]) return null;
++  r.opened[key] = true;
++  const t = tier(zoneId);
++  const rng = makeRng(hashString(key + ':' + story.createdAt));
++  const gold = rng.int(10, 25) * t;
++  const pool = t >= 4 ? ['greater_healing', 'superior_healing', 'scroll_fireball', 'potion_speed']
++    : t >= 3 ? ['greater_healing', 'healing_potion', 'holy_water', 'scroll_revivify']
++      : ['healing_potion', 'healing_potion', 'alchemists_fire', 'acid_vial', 'smoke_bomb'];
++  const item = rng.pick(pool);
++  story.gold = (story.gold || 0) + gold;
++  addConsumable(hero, item);
++  persistStory(story);
++  return { gold, item: CONSUMABLES[item].name };
++}
++
++export function inspectLore(story, key) {
++  const r = rpgState(story);
++  if (r.done[key]) return null;
++  r.done[key] = true;
++  const applied = applyStoryEffect(story, { xp: 10 });
++  persistStory(story);
++  return applied;
++}
++
++const STOCK = [
++  [1, ['healing_potion', 'alchemists_fire', 'acid_vial', 'holy_water', 'smoke_bomb'], ['dagger', 'mace', 'shortbow', 'longsword', 'greataxe'], ['leather', 'studded_leather', 'chain_shirt']],
++  [3, ['greater_healing', 'antitoxin', 'scroll_revivify'], ['greatsword', 'longbow', 'maul', 'rapier'], ['scale_mail', 'breastplate', 'chain_mail']],
++  [4, ['superior_healing', 'scroll_fireball', 'scroll_lightning', 'potion_speed'], [], ['half_plate', 'splint', 'plate']],
++];
++
++export function shopStock(zoneId) {
++  const t = zoneId === CAMP_ID ? 1 : tier(zoneId);
++  const out = [];
++  for (const [min, items, weapons, armors] of STOCK) {
++    if (t < min) continue;
++    for (const id of items) if (CONSUMABLES[id]) out.push({ kind: 'item', id, name: CONSUMABLES[id].name, desc: CONSUMABLES[id].desc, price: CONSUMABLES[id].value });
++    for (const id of weapons) if (WEAPONS[id]) out.push({ kind: 'weapon', id, name: WEAPONS[id].name, desc: `${WEAPONS[id].dmg} ${WEAPONS[id].dmgType} · ${WEAPONS[id].type}`, price: Math.max(5, WEAPONS[id].value) });
++    for (const id of armors) if (ARMORS[id]) out.push({ kind: 'armor', id, name: ARMORS[id].name, desc: armorText(ARMORS[id]), price: Math.max(5, ARMORS[id].value) });
++  }
++  return out;
++}
++
++function armorText(a) {
++  const base = a.ac ?? a.baseAc ?? a.base;
++  return `${a.type || 'armor'}${base ? ` · AC ${base}` : ''}`;
++}
++
++export function buyItem(story, offer, char) {
++  if (!offer || !char) return { ok: false, msg: 'Choose who is buying.' };
++  if ((story.gold || 0) < offer.price) return { ok: false, msg: 'Not enough gold.' };
++  story.gold -= offer.price;
++  if (offer.kind === 'item') addConsumable(char, offer.id);
++  else (char.gearBag || (char.gearBag = [])).push({ uid: uid(), id: offer.id, kind: offer.kind, persistent: false, name: offer.name, desc: offer.desc, enchant: null });
++  persistStory(story);
++  return { ok: true, msg: `${char.name} bought ${offer.name}.` };
++}
++
++/** Drink a healing potion outside battle. */
++export function drinkPotion(story, char, itemUid, rng = makeRng()) {
++  const i = (char.inventory || []).findIndex(x => x.uid === itemUid);
++  if (i < 0) return { ok: false, msg: 'Not in the pack.' };
++  const def = CONSUMABLES[char.inventory[i].id];
++  if (!def || !def.heal) return { ok: false, msg: 'That is best saved for a fight.' };
++  if (char.hp >= char.maxHp) return { ok: false, msg: `${char.name} is already at full health.` };
++  const m = /(\d+)d(\d+)(?:\+(\d+))?/.exec(def.heal);
++  let total = Number(m[3] || 0);
++  for (let n = 0; n < Number(m[1]); n++) total += rng.int(1, Number(m[2]));
++  const healed = Math.min(total, char.maxHp - char.hp);
++  char.hp += healed;
++  char.inventory.splice(i, 1);
++  persistStory(story);
++  return { ok: true, msg: `${char.name} recovers ${healed} HP.` };
++}
++
++// ───────────────────────────── SKIRMISHES ─────────────────────────────
++export function skirmishScene(zoneId, extra) {
++  const zone = zoneInfo(zoneId);
++  const t = tier(zoneId);
++  return {
++    id: 'skirmish:' + extra.key,
++    title: `Skirmish — ${zone.name}`,
++    chapter: zone.name,
++    location: zone.name,
++    theme: zone.theme,
++    skirmishKey: extra.key,
++    encounter: {
++      enemies: extra.enemies, theme: zone.theme, intro: 'Something that was waiting for an easy meal picks you.',
++      onWin: { text: 'The way is a little safer. You strip what is worth taking.', gold: 20 * t, xp: 30 + 20 * t },
++    },
++  };
++}
++
++export function resolveSkirmish(story, scene) {
++  const outcome = scene.encounter.onWin;
++  const applied = applyStoryEffect(story, outcome);
++  rpgState(story).done[scene.skirmishKey] = true;
++  persistStory(story);
++  return { outcome, applied, nextId: null, text: outcome.text };
++}
++
++export { storyLevel };
+diff --git a/src/ui.js b/src/ui.js
+index 655d617..c089be1 100644
+--- a/src/ui.js
++++ b/src/ui.js
+@@ -28,8 +28,9 @@ import { performAction } from './5e/turn.js';
+ import { chooseEnemyAction, executeEnemyTurn, planEnemySteps, performEnemyStep, reactionPromptsForStep, reactionPromptsAfterStep } from './5e/ai.js';
+ import * as Run from './game/run.js';
+ import * as Story from './game/story.js';
++import * as StoryWorld from './game/story_world.js';
++import { exploreStory, calmFoes } from './ui_story.js';
+ import { speakerInfo, ORIGINS as STORY_ORIGINS, COMPANION_DEFS as STORY_COMPANION_DEFS } from './data/story_chars.js';
+-import { STORY_BANTER } from './data/story_dialogue.js';
+ import * as Audio from './game/audio.js';
+ import { hear } from './game/acoustics.js';
+ import { feel, motionOn, richOn, onFeelChanged, getRenderScale } from './game/feel.js';
+@@ -5675,32 +5676,6 @@ function ensureStory() {
+   return G.story;
+ }
+ 
+-// Pick the best party member's portrait/speaker badge for a dialogue line.
+-function storySpeaker(line) {
+-  const story = G && G.story;
+-  const hero = story ? Story.getStoryHero(story) : null;
+-  const info = speakerInfo(line && line.s);
+-  const isPlayer = info.kind === 'player';
+-  const name = (line && line.s == null) ? 'Narration' : (isPlayer ? (hero ? hero.name : 'You') : info.name);
+-  return { info, name, isPlayer };
+-}
+-
+-function storySpeakerRow(line) {
+-  const sp = storySpeaker(line);
+-  const row = div('story-dialogue-line' + ((line && line.s == null) ? ' narration' : ''));
+-  const badge = div('story-speaker-badge');
+-  badge.textContent = (line && line.s == null) ? '📜' : (sp.info.emoji || '🗣️');
+-  badge.style.borderColor = sp.info.color || '#6a6a7c';
+-  row.appendChild(badge);
+-  const col = div('story-dialogue-textcol');
+-  const nm = h('div', 'story-dialogue-name', sp.name);
+-  nm.style.color = sp.info.color || '#e8d8b0';
+-  col.appendChild(nm);
+-  col.appendChild(h('div', 'story-dialogue-text', (line && line.t) || ''));
+-  row.appendChild(col);
+-  return row;
+-}
+-
+ // ---------- Title mode chooser ----------
+ export function showModeChooser() {
+   document.querySelectorAll('.mode-overlay').forEach(o => o.remove());
+@@ -5726,7 +5701,7 @@ export function showModeChooser() {
+   story.appendChild(h('div', 'mode-emoji', '📖'));
+   story.appendChild(h('div', 'mode-title', 'Story Mode'));
+   story.appendChild(h('div', 'mode-sub', "The Emberfall Campaign"));
+-  story.appendChild(h('p', 'mode-desc', "Live the full Emberfall campaign from the voidcrawler crash to the Voidbrain — 129 chapters, real dialogue from the parsed script, 48 battles and ten recruitable companions. No permadeath; rest at camp between fights."));
++  story.appendChild(h('p', 'mode-desc', "A full RPG across the Emberfall campaign: explore 36 areas, talk to the people in them, roll for your choices, loot, trade, make camp and fight 48 story battles with ten recruitable companions. No permadeath."));
+   story.appendChild(btn('📖 Story Mode', () => {
+     modeChosen = true;
+     overlay.remove();
+@@ -5768,8 +5743,6 @@ function storyStartScreen(story) {
+   root.appendChild(stats);
+   const row = div('row-center story-start-buttons');
+   row.appendChild(btn('▶ Continue Story', () => storyScreen(), 'primary huge'));
+-  row.appendChild(btn('👥 Party', () => storyPartyModal(), ''));
+-  row.appendChild(btn('🔥 Camp', () => storyCampModal(), ''));
+   row.appendChild(btn('🆕 New Story', () => {
+     if (confirm('Abandon this story and start a new one? Your current campaign save will be erased.')) {
+       Story.clearStorySave();
+@@ -5830,270 +5803,26 @@ export function storyOriginScreen() {
+   screen('story-origin', root, { cls: 'story-origin-screen' });
+ }
+ 
+-// ---------- Main story scene screen ----------
++// ---------- Playing the story (the RPG itself lives in ui_story.js) ----------
+ export function storyScreen() {
+   const story = ensureStory();
+-  if (!story) { storyOriginScreen(); return; }
+-  let scene = Story.currentStoryScene(story);
+-  if (!scene) { storyOriginScreen(); return; }
+-  // Resolve a pending branch before drawing.
+-  if (scene.branch && scene.branch.length) {
+-    Story.enterStoryScene(story, scene.id);
+-    scene = Story.currentStoryScene(story) || scene;
+-  }
+-  if (scene.ending) { storyEndingScreen(story, scene); return; }
+-
+-  const act = Story.getStoryAct(scene.act);
+-  const prog = Story.storyProgress(story);
+-  const root = div('screen-center story-screen');
+-
+-  const top = div('story-top');
+-  const heading = div('story-heading');
+-  heading.appendChild(h('div', 'story-kicker', `${act.numeral} · ${act.title}${scene.chapter ? ' · ' + scene.chapter : ''}`));
+-  heading.appendChild(h('h2', 'accent story-title', scene.title));
+-  heading.appendChild(h('div', 'story-location', `📍 ${scene.location || act.title}`));
+-  top.appendChild(heading);
+-  const tools = div('story-tools');
+-  tools.appendChild(btn('👥 Party', () => storyPartyModal(), 'subtle'));
+-  tools.appendChild(btn('🔥 Camp', () => storyCampModal(), 'subtle'));
+-  tools.appendChild(btn('🏠 Title', () => { Story.persistStory(story); titleScreen(); }, 'subtle'));
+-  top.appendChild(tools);
+-  root.appendChild(top);
+-
+-  const progress = div('story-progress');
+-  progress.appendChild(h('div', 'story-progress-label', `📖 ${prog.visited}/${prog.total} chapters · ⚔ ${prog.battles} battles won · 👥 ${story.roster.length} in roster · Lv ${Story.storyLevel(story)}`));
+-  const track = div('story-progress-track');
+-  const fill = div('story-progress-fill');
+-  fill.style.width = `${prog.pct}%`;
+-  track.appendChild(fill);
+-  progress.appendChild(track);
+-  root.appendChild(progress);
+-
+-  for (const p of scene.intro || []) root.appendChild(h('p', 'story-intro', p));
+-
+-  // Dialogue (real lines from the parsed dialogue script)
+-  const blocks = Story.storyDialogueBlocks(scene);
+-  const lines = blocks.flat ? blocks.flat() : [].concat(...blocks);
+-  if (lines.length) {
+-    const dbox = div('story-dialogue-box');
+-    dbox.appendChild(h('div', 'story-dialogue-head', `💬 Dialogue — ${lines.length} lines`));
+-    const preview = div('story-dialogue-preview');
+-    for (const line of lines.slice(0, 3)) preview.appendChild(storySpeakerRow(line));
+-    if (lines.length > 3) preview.appendChild(h('div', 'story-more muted', `…and ${lines.length - 3} more lines`));
+-    dbox.appendChild(preview);
+-    dbox.appendChild(div('row-center', btn('💬 Read Dialogue', () => storyDialogueModal(scene), '')));
+-    root.appendChild(dbox);
+-  }
+-
+-  // Battle
+-  if (scene.encounter) {
+-    const won = !!(story.battlesWon && story.battlesWon[scene.id]);
+-    const enc = scene.encounter;
+-    const ebox = div('story-encounter' + (won ? ' won' : ''));
+-    ebox.appendChild(h('div', 'story-encounter-kicker', won ? '✔ BATTLE WON' : (enc.boss ? '☠ BOSS BATTLE' : '⚔ BATTLE AHEAD')));
+-    const foeNames = (enc.enemies || []).map(Story.storyEnemyName);
+-    const counts = {};
+-    for (const n of foeNames) counts[n] = (counts[n] || 0) + 1;
+-    ebox.appendChild(h('div', 'story-encounter-foes', Object.entries(counts).map(([n, c]) => c > 1 ? `${n} ×${c}` : n).join(' · ')));
+-    if (enc.intro) ebox.appendChild(h('p', 'story-encounter-intro', enc.intro));
+-    if (won) ebox.appendChild(h('div', 'story-encounter-won muted', '✔ The field is yours — continue the story.'));
+-    else ebox.appendChild(div('row-center', btn('⚔ To Battle!', () => startStoryBattle(), 'primary huge')));
+-    root.appendChild(ebox);
+-  }
+-
+-  // Choices
+-  const choices = Story.availableStoryChoices(story, scene);
+-  if (choices.length) {
+-    const cbox = div('story-choices');
+-    cbox.appendChild(h('h3', 'story-choices-title', 'What do you do?'));
+-    for (const ch of choices) {
+-      const b = el('button', 'story-choice');
+-      b.type = 'button';
+-      b.appendChild(h('span', 'story-choice-text', ch.text));
+-      if (ch.skill && ch.dc) b.appendChild(h('span', 'story-choice-tag', `🎲 ${ch.skill} DC ${ch.dc}`));
+-      b.addEventListener('click', () => chooseStoryChoice(scene, ch));
+-      cbox.appendChild(b);
+-    }
+-    root.appendChild(cbox);
+-  } else if (!scene.encounter && scene.next) {
+-    root.appendChild(div('row-center', btn('Continue →', () => { Story.enterStoryScene(story, scene.next); storyScreen(); }, 'primary huge')));
+-  } else if (scene.encounter) {
+-    const won = !!(story.battlesWon && story.battlesWon[scene.id]);
+-    if (won && scene.next) {
+-      root.appendChild(div('row-center', btn('Continue →', () => { Story.enterStoryScene(story, scene.next); storyScreen(); }, 'primary huge')));
+-    }
+-  }
+-
+-  screen('story', root, { cls: 'story-screen-wrap' });
+-}
+-
+-function chooseStoryChoice(scene, choice) {
+-  const story = ensureStory();
+-  if (!story) return;
+-  const res = Story.resolveStoryChoice(story, scene, choice, makeRng());
+-  storyOutcomeScreen(scene, res);
+-}
+-
+-function storyOutcomeScreen(scene, res) {
+-  const root = div('screen-center story-outcome');
+-  if (res.check) {
+-    const c = res.check;
+-    root.appendChild(h('div', 'story-kicker', `SKILL CHECK · ${String(c.skill).toUpperCase()} · DC ${c.dc}`));
+-    root.appendChild(h('h2', c.success ? 'accent' : 'danger-title', c.success ? '✔ Success!' : '✖ Failure'));
+-    root.appendChild(h('p', 'center story-check-line',
+-      `🎲 d20 ${c.die} ${c.mod >= 0 ? '+' : '−'} ${Math.abs(c.mod)} (${c.char ? c.char.name : 'No one'} · ${c.skill}) = ${c.total} vs DC ${c.dc}`));
+-  } else {
+-    root.appendChild(h('div', 'story-kicker', scene.chapter || scene.title));
+-    root.appendChild(h('h2', 'accent', scene.title));
+-  }
+-  if (res.text) root.appendChild(h('p', 'flavor story-outcome-text', res.text));
+-
+-  const a = res.applied || {};
+-  const rewards = [];
+-  if (a.xp) rewards.push(`✨ +${a.xp} XP`);
+-  if (a.gold) rewards.push(a.gold > 0 ? `💰 +${a.gold} gold` : `💸 ${Math.abs(a.gold)} gold lost`);
+-  if (a.recruit) rewards.push(`🤝 ${a.recruit.name} joins the party`);
+-  for (const l of (a.leveled || [])) rewards.push(`🎉 ${l.char.name} reached level ${l.level}!`);
+-  if (rewards.length) {
+-    const box = div('story-rewards');
+-    for (const r of rewards) box.appendChild(h('span', 'story-reward', r));
+-    root.appendChild(box);
+-  }
+-
+-  const nextId = res.nextId;
+-  root.appendChild(div('row-center', btn('Continue →', () => {
+-    const story = ensureStory();
+-    if (story && nextId && Story.getStoryScene(nextId)) Story.enterStoryScene(story, nextId);
+-    storyScreen();
+-  }, 'primary huge')));
+-  screen('story-outcome', root, { cls: 'story-outcome-screen' });
+-}
+-
+-// ---------- Dialogue modal ----------
+-function storyDialogueModal(scene) {
+-  const blocks = Story.storyDialogueBlocks(scene);
+-  if (!blocks || !blocks.length) { toast('There is no scripted dialogue in this chapter.'); return; }
+-  const overlay = div('overlay story-dialogue-overlay');
+-  const panel = div('overlay-panel story-dialogue-panel');
+-  const head = div('story-modal-head');
+-  head.appendChild(h('h3', 'accent', `💬 ${scene.title}`));
+-  head.appendChild(btn('✕', () => overlay.remove(), 'subtle story-close'));
+-  panel.appendChild(head);
+-  const total = blocks.reduce((n, b) => n + b.length, 0);
+-  panel.appendChild(h('div', 'muted story-dialogue-count', `${total} lines from the parsed Emberfall dialogue corpus`));
+-  const body = div('story-dialogue-scroll');
+-  for (const block of blocks) {
+-    const bwrap = div('story-dialogue-block');
+-    for (const line of block) bwrap.appendChild(storySpeakerRow(line));
+-    body.appendChild(bwrap);
+-  }
+-  panel.appendChild(body);
+-  panel.appendChild(div('row-center', btn('Close', () => overlay.remove(), 'primary')));
+-  overlay.appendChild(panel);
+-  overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+-  showOverlay(overlay);
+-}
+-
+-// ---------- Party modal ----------
+-function storyPartyModal() {
+-  const story = ensureStory();
+-  if (!story) return;
+-  document.querySelectorAll('.story-party-overlay').forEach(o => o.remove());
+-  const active = Story.activeParty(story);
+-  const overlay = div('overlay story-party-overlay');
+-  const panel = div('overlay-panel story-party-panel');
+-  const head = div('story-modal-head');
+-  head.appendChild(h('h3', 'accent', `👥 Party — ${active.length}/4 active · ${story.roster.length} in roster`));
+-  head.appendChild(btn('✕', () => overlay.remove(), 'subtle story-close'));
+-  panel.appendChild(head);
+-  panel.appendChild(h('p', 'muted', 'Your hero always fights. Bring up to 3 companions (4 total); everyone else waits at camp and can be swapped in any time.'));
+-  const grid = div('grid story-party-grid');
+-  for (const c of story.roster) {
+-    const isHero = c.id === story.heroId || c.hero;
+-    const isActive = isHero || story.active.includes(c.id);
+-    const card = div('card story-party-card' + (isActive ? ' active' : ''));
+-    card.appendChild(h('div', 'card-title', `${c.hero ? '👑 ' : ''}${c.name}`));
+-    const sub = c.cls && c.cls.subclasses && c.cls.subclasses[c.subclassId];
+-    card.appendChild(h('div', 'card-sub', `Lv${c.level} ${c.cls ? c.cls.name : c.classId}${sub ? ' · ' + sub.name : ''}${c.storyTitle ? ' · ' + c.storyTitle : ''}`));
+-    const hpTrack = div('story-hp-track');
+-    const hpFill = div('story-hp-fill');
+-    hpFill.style.width = `${clamp((c.hp / c.maxHp) * 100, 0, 100)}%`;
+-    hpTrack.appendChild(hpFill);
+-    card.appendChild(hpTrack);
+-    card.appendChild(h('div', 'story-hp-text', `❤ ${c.hp}/${c.maxHp} HP · ${c.dead ? 'Fallen' : (isActive ? '⚔ Active' : '⛺ At camp')}`));
+-    if (isHero) card.appendChild(div('row-center', h('span', 'badge', '👑 Hero — always in the fight')));
+-    else {
+-      card.appendChild(btn(isActive ? '⛺ Stay at Camp' : '⚔ Join Active Party', () => {
+-        const res = Story.toggleStoryActive(story, c.id);
+-        toast(res.msg || (res.ok ? 'Party updated.' : 'Cannot change party.'));
+-        if (res.ok) storyPartyModal();
+-      }));
+-    }
+-    grid.appendChild(card);
+-  }
+-  panel.appendChild(grid);
+-  panel.appendChild(div('row-center', btn('Close', () => overlay.remove(), 'primary')));
+-  overlay.appendChild(panel);
+-  overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+-  showOverlay(overlay);
+-}
+-
+-// ---------- Camp modal (long rest + banter) ----------
+-function storyCampModal() {
+-  const story = ensureStory();
+-  if (!story) return;
+-  document.querySelectorAll('.story-camp-overlay').forEach(o => o.remove());
+-  const overlay = div('overlay story-camp-overlay');
+-  const panel = div('overlay-panel story-camp-panel');
+-  const head = div('story-modal-head');
+-  head.appendChild(h('h3', 'accent', `🔥 Camp — ${story.roster.length} in the party`));
+-  head.appendChild(btn('✕', () => overlay.remove(), 'subtle story-close'));
+-  panel.appendChild(head);
+-  panel.appendChild(h('p', 'center muted', `The fire crackles in the quiet between chapters. Long rests taken: ${story.rests || 0}.`));
+-
+-  const roster = div('story-camp-roster');
+-  for (const c of story.roster) {
+-    const row = div('story-camp-row');
+-    row.appendChild(h('span', 'story-camp-name', `${c.hero ? '👑 ' : ''}${c.name}`));
+-    row.appendChild(h('span', 'story-camp-hp' + (c.hp < c.maxHp ? ' hurt' : ''), `❤ ${c.hp}/${c.maxHp} · Lv${c.level}`));
+-    roster.appendChild(row);
+-  }
+-  panel.appendChild(roster);
+-  panel.appendChild(div('row-center', btn('🔥 Long Rest — heal everyone', () => {
+-    Story.longRestStory(story);
+-    toast('The party takes a long rest — everyone is fully healed.');
+-    overlay.remove();
+-    storyScreen();
+-  }, 'primary')));
+-
+-  const bwrap = div('story-banter');
+-  bwrap.appendChild(h('div', 'story-banter-title', '🎭 Camp banter from the road'));
+-  const blines = div('story-banter-lines');
+-  bwrap.appendChild(blines);
+-  let lastBanter = -1;
+-  const showBanter = () => {
+-    blines.innerHTML = '';
+-    if (!STORY_BANTER.length) { blines.appendChild(h('div', 'muted', 'A quiet night.')); return; }
+-    let idx = Math.floor(Math.random() * STORY_BANTER.length);
+-    if (STORY_BANTER.length > 1 && idx === lastBanter) idx = (idx + 1) % STORY_BANTER.length;
+-    lastBanter = idx;
+-    for (const line of (STORY_BANTER[idx].lines || [])) blines.appendChild(storySpeakerRow(line));
+-  };
+-  showBanter();
+-  bwrap.appendChild(div('row-center', btn('🎭 Another tale', showBanter, 'subtle')));
+-  panel.appendChild(bwrap);
+-
+-  panel.appendChild(div('row-center', btn('Close', () => overlay.remove(), 'primary subtle')));
+-  overlay.appendChild(panel);
+-  overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+-  showOverlay(overlay);
++  if (!story || !Story.currentStoryScene(story)) { storyOriginScreen(); return; }
++  exploreStory({
++    story: ensureStory,
++    screen,
++    overlay: showOverlay,
++    toast,
++    title: titleScreen,
++    battle: startStoryBattle,
++    ending: storyEndingScreen,
++  });
+ }
+ 
+ // ---------- Story battles ----------
+-function startStoryBattle() {
++function startStoryBattle(skirmish) {
+   const story = ensureStory();
+   if (!story) return;
+-  const scene = Story.currentStoryScene(story);
++  const scene = skirmish || Story.currentStoryScene(story);
+   if (!scene || !scene.encounter) return;
+   const rng = makeRng();
+   const spec = Story.buildStoryBattleSpec(story, scene);
+@@ -6103,7 +5832,7 @@ function startStoryBattle() {
+   Combat.spawnStoryEncounter(combat, spec.party, spec, rng);
+   G.walk = null;
+   G.combat = combat;
+-  G.storyBattle = { sceneId: scene.id, snapshot, spec };
++  G.storyBattle = { sceneId: scene.id, snapshot, spec, skirmish: skirmish || null };
+   Audio.play('combat/start', { vol: 0.9, delay: 250 });
+   combatScreen();
+ }
+@@ -6115,9 +5844,10 @@ function storyBattleVictory() {
+   G.storyBattle = null;
+   G.combat = null;
+   if (!sb || !story) { storyScreen(); return; }
+-  const scene = Story.getStoryScene(sb.sceneId);
++  const scene = sb.skirmish || Story.getStoryScene(sb.sceneId);
+   Story.syncPartyAfterStoryCombat(story, combat);
+-  const result = scene ? Story.resolveStoryBattleVictory(story, scene) : { outcome: {}, applied: {}, nextId: null, text: '' };
++  const result = sb.skirmish ? StoryWorld.resolveSkirmish(story, sb.skirmish)
++    : scene ? Story.resolveStoryBattleVictory(story, scene) : { outcome: {}, applied: {}, nextId: null, text: '' };
+ 
+   Audio.sting('music/victory', { vol: 0.85 });
+   const root = div('screen-center story-battle-result');
+@@ -6149,7 +5879,7 @@ function storyBattleDefeat() {
+   const sb = G.storyBattle;
+   G.storyBattle = null;
+   G.combat = null;
+-  const scene = sb ? Story.getStoryScene(sb.sceneId) : null;
++  const scene = sb ? (sb.skirmish || Story.getStoryScene(sb.sceneId)) : null;
+   Audio.sting('music/defeat', { vol: 0.85 });
+   const root = div('screen-center story-battle-defeat');
+   root.appendChild(h('div', 'story-kicker', scene ? scene.title : 'STORY MODE'));
+@@ -6161,10 +5891,10 @@ function storyBattleDefeat() {
+   const row = div('row-center');
+   row.appendChild(btn('⚔ Retry Battle', () => {
+     if (sb) Story.restoreStorySnapshot(G, sb.snapshot);
+-    startStoryBattle();
++    startStoryBattle(sb && sb.skirmish);
+   }, 'primary huge'));
+   row.appendChild(btn('📖 Return to Story', () => {
+-    if (sb) Story.restoreStorySnapshot(G, sb.snapshot);
++    if (sb) { Story.restoreStorySnapshot(G, sb.snapshot); calmFoes(sb.sceneId); }
+     storyScreen();
+   }, ''));
+   root.appendChild(row);
+diff --git a/src/ui_story.js b/src/ui_story.js
+new file mode 100644
+index 0000000..4b3cbff
+--- /dev/null
++++ b/src/ui_story.js
+@@ -0,0 +1,1042 @@
++// Story Mode, played as an RPG: walk the zone, talk to people in a dialogue box,
++// start fights by running into them, loot, trade and make camp. The campaign
++// rules stay in game/story.js; this file is only how it is played.
++
++import * as Story from './game/story.js';
++import * as World from './game/story_world.js';
++import { ZONES, ZONE_MAP, NPC_LOOKS } from './data/story_world.js';
++import { speakerInfo, COMPANION_DEFS, NPC_DEFS } from './data/story_chars.js';
++import { STORY_BANTER } from './data/story_dialogue.js';
++import { STORY_BESTIARY } from './data/story_bestiary.js';
++import { MONSTERS } from './data/monsters.js';
++import { LOCATION_MAP } from './data/locations.js';
++import { CONSUMABLES } from './data/items.js';
++import { isoTheme } from './data/isothemes.js';
++import { drawUnitSprite } from './render/sprites.js';
++import { onAssetsChanged } from './render/assets.js';
++import { Camera, steer } from './render/camera.js';
++import { HH, tileCenter, pick, Decals, drawScene, ellipse, viewRatio } from './render/iso.js';
++import { findWalkPath } from './game/walk.js';
++import { changeGearChar, XP_THRESHOLDS, ABILITIES, mod, computeAc } from './5e/rules.js';
++import { feel, motionOn } from './game/feel.js';
++import * as Audio from './game/audio.js';
++import { makeRng, clamp } from './rng.js';
++
++let ctx = null;          // what ui.js lends us: screens, overlays, battles
++let S = null;            // the zone on screen
++let calm = null;         // a foe we stepped away from: don't re-trigger until we leave
++let wired = false;
++const flash = [];        // reward notices waiting for the next screen
++
++const STEP_MS = 130;
++const UNIT_SCALE = 1.35;
++
++// ───────────────────────────── tiny DOM helpers ─────────────────────────────
++function h(tag, cls, text) {
++  const d = document.createElement(tag);
++  if (cls) d.className = cls;
++  if (text != null) d.textContent = String(text);
++  return d;
++}
++function div(cls, ...kids) {
++  const d = h('div', cls);
++  for (const k of kids) if (k) d.appendChild(k);
++  return d;
++}
++function btn(label, fn, cls = '') {
++  const b = h('button', `btn ${cls}`, label);
++  b.type = 'button';
++  b.addEventListener('click', (e) => { e.stopPropagation(); fn(e); });
++  return b;
++}
++const story = () => ctx.story();
++const hero = () => Story.getStoryHero(story());
++
++// ───────────────────────────── sprites & portraits ─────────────────────────────
++const lookCache = new Map();
++
++function companionChar(id) {
++  const s = story();
++  const have = s.roster.find(c => c.storyOrigin === id);
++  if (have) return have;
++  if (!lookCache.has(id)) {
++    const def = COMPANION_DEFS[id];
++    lookCache.set(id, { classId: def.classId, raceId: def.raceId });
++  }
++  return lookCache.get(id);
++}
++
++function monsterChar(id) {
++  return STORY_BESTIARY[id] || MONSTERS[id] || null;
++}
++
++/** Something drawUnitSprite can draw for a companion or NPC id. */
++function lookFor(who) {
++  if (!who) return null;
++  if (COMPANION_DEFS[who]) return companionChar(who);
++  const l = NPC_LOOKS[who];
++  if (!l) return null;
++  if (Array.isArray(l)) return { raceId: l[0], classId: l[1] };
++  return monsterChar(l.monster);
++}
++
++const WHO_BY_NAME = new Map();
++for (const [id, d] of Object.entries(NPC_DEFS)) WHO_BY_NAME.set(d.name, id);
++for (const [id, d] of Object.entries(COMPANION_DEFS)) WHO_BY_NAME.set(d.name, id);
++
++const nameOf = (who) => (COMPANION_DEFS[who] || NPC_DEFS[who] || {}).name || 'Stranger';
++
++function portrait(char, emoji, color) {
++  const box = div('rpg-portrait');
++  if (color) box.style.borderColor = color;
++  if (!char) { box.textContent = emoji || '📜'; return box; }
++  const cv = h('canvas');
++  cv.width = cv.height = 96;
++  box.appendChild(cv);
++  const paint = () => {
++    const g = cv.getContext('2d');
++    if (!g) return;
++    const sp = drawUnitSprite({ char });
++    const sw = sp._dispW || sp.width, sh = sp._dispH || sp.height;
++    const k = Math.min(92 / sw, 92 / sh) * 1.12;
++    g.clearRect(0, 0, 96, 96);
++    g.imageSmoothingEnabled = !!sp._isArt;
++    g.drawImage(sp, 48 - sw * k / 2, 96 - sh * k, sw * k, sh * k);
++  };
++  paint();
++  if (motionOn()) setTimeout(paint, 500); // art may still have been loading
++  return box;
++}
++
++// ───────────────────────────── rewards ─────────────────────────────
++function rewardLines(a) {
++  const out = [];
++  if (!a) return out;
++  if (a.xp) out.push(`✨ +${a.xp} XP`);
++  if (a.gold) out.push(a.gold > 0 ? `💰 +${a.gold} gold` : `💸 ${-a.gold} gold lost`);
++  if (a.recruit) out.push(`🤝 ${a.recruit.name} joins the party`);
++  for (const l of a.leveled || []) out.push(`🎉 ${l.char.name} reached level ${l.level}!`);
++  return out;
++}
++
++function showFlash() {
++  const host = document.querySelector('.rpg-flash');
++  if (!host || !flash.length) return;
++  for (const line of flash.splice(0)) {
++    const chip = h('div', 'rpg-chip', line);
++    host.appendChild(chip);
++    if (motionOn()) setTimeout(() => chip.remove(), 4200);
++  }
++  Audio.play('items/gold', { vol: 0.5 });
++}
++
++function enterScene(id) {
++  const res = Story.enterStoryScene(story(), id);
++  if (res && res.enter) flash.push(...rewardLines(res.enter));
++  return res;
++}
++
++// ───────────────────────────── zone state ─────────────────────────────
++function currentScene() {
++  const s = story();
++  let scene = Story.currentStoryScene(s);
++  // a battle already won (or an unresolved branch) moves straight on
++  for (let i = 0; i < 5 && scene && !scene.ending; i++) {
++    if (scene.branch && scene.branch.length) { enterScene(scene.id); }
++    else if (scene.encounter && s.battlesWon[scene.id] && scene.next && !(scene.choices || []).length) { enterScene(scene.next); }
++    else break;
++    const nxt = Story.currentStoryScene(s);
++    if (nxt === scene) break;
++    scene = nxt;
++  }
++  return scene;
++}
++
++function sceneActor(scene, spot) {
++  if (scene.encounter && !story().battlesWon[scene.id]) {
++    const ids = scene.encounter.enemies || [];
++    const lead = monsterChar(ids[0]);
++    return {
++      type: 'foes', scene, x: spot.x, y: spot.y, char: lead, icon: '⚔️',
++      name: lead ? lead.name + (ids.length > 1 ? ` +${ids.length - 1}` : '') : 'Enemies',
++      verb: 'Fight', marker: scene.encounter.boss ? '☠' : '⚔',
++      pack: ids.slice(1, 4).map(monsterChar).filter(Boolean),
++    };
++  }
++  const cast = World.castFor(scene.id) || { who: null, icon: '❗', name: scene.title, verb: 'Investigate' };
++  return {
++    type: 'story', scene, who: cast.who, x: spot.x, y: spot.y,
++    char: lookFor(cast.who), icon: cast.icon,
++    name: cast.name || nameOf(cast.who), verb: cast.verb, marker: '❗',
++  };
++}
++
++function buildState() {
++  const s = story();
++  const rpg = World.rpgState(s);
++  const scene = currentScene();
++  const camp = rpg.zone === World.CAMP_ID;
++  const map = camp ? World.buildCamp() : World.buildZone(rpg.zone);
++  const actors = [];
++  const target = World.zoneOfScene(scene.id);
++
++  if (camp) {
++    actors.push({ type: 'fire', x: map.fire.x, y: map.fire.y, icon: '🔥', name: 'Campfire', verb: 'Rest at' });
++    actors.push({ type: 'shop', x: map.merchant.x, y: map.merchant.y, char: monsterChar('skeleton'), name: 'Cairn', verb: 'Trade with' });
++    let i = 0;
++    for (const c of s.roster) {
++      if (c.id === s.heroId) continue;
++      const p = map.memberSpots[i++ % map.memberSpots.length];
++      actors.push({ type: 'companion', x: p.x, y: p.y, char: c, name: c.name, verb: 'Talk to' });
++    }
++    actors.push({ type: 'leave', x: map.entry.x, y: map.entry.y + 2, icon: '🚩', name: 'Back to the road', verb: 'Take' });
++  } else {
++    // the story beat waiting here
++    if (target === rpg.zone) actors.push(sceneActor(scene, map.sceneSpots[scene.id]));
++    else actors.push({ type: 'travel', x: map.exit.x, y: map.exit.y, icon: '🚪', name: `To ${World.zoneInfo(target).name}`, verb: 'Travel', marker: '❗', to: target });
++    // people you have already met stay around
++    const taken = new Set(actors.map(a => `${a.x},${a.y}`));
++    for (const id of [...map.zone.scenes].reverse()) {
++      const cast = World.castFor(id);
++      const spot = map.sceneSpots[id];
++      if (!cast || !cast.who || id === scene.id || !s.visited[id] || taken.has(`${spot.x},${spot.y}`)) continue;
++      if (COMPANION_DEFS[cast.who] && s.roster.some(c => c.storyOrigin === cast.who)) continue;
++      taken.add(`${spot.x},${spot.y}`);
++      actors.push({ type: 'memory', scene: Story.getStoryScene(id), who: cast.who, x: spot.x, y: spot.y, char: lookFor(cast.who), name: nameOf(cast.who), verb: 'Recall with' });
++    }
++    for (const e of map.extras) {
++      if (e.type === 'chest') actors.push({ ...e, icon: rpg.opened[e.key] ? '📭' : '🧰', name: rpg.opened[e.key] ? 'Empty Chest' : 'Chest', verb: 'Open' });
++      else if (e.type === 'shop') actors.push({ ...e, char: { raceId: 'halfling', classId: 'bard' }, verb: 'Trade with', marker: '💰' });
++      else if (e.type === 'lore' && !rpg.done[e.key]) actors.push({ ...e, icon: '✨', name: 'Something odd', verb: 'Examine' });
++      else if (e.type === 'bystander') actors.push({ ...e, char: e.race ? { raceId: e.race, classId: e.cls } : monsterChar(e.cls), verb: 'Talk to' });
++      else if (e.type === 'skirmish' && !rpg.done[e.key]) {
++        const lead = monsterChar(e.enemies[0]);
++        if (lead) actors.push({ ...e, char: lead, name: `${lead.name} (optional)`, verb: 'Fight', pack: [] });
++      }
++    }
++  }
++
++  // hero: where we left off, unless that is no longer a free tile
++  const blocked = new Set(actors.map(a => `${a.x},${a.y}`));
++  const grid = map.cells.map((row, y) => row.map((c, x) => ({ obstacle: c.obstacle || (c.hazard === 'water' ? 'water' : null) || (blocked.has(`${x},${y}`) ? 'actor' : null) })));
++  const saved = rpg.pos && rpg.pos.zone === rpg.zone ? rpg.pos : null;
++  const free = (p) => p && grid[p.y] && grid[p.y][p.x] && !grid[p.y][p.x].obstacle;
++  const start = free(saved) ? saved : map.entry;
++
++  return {
++    map, rpg, scene, actors, camp,
++    w: map.w, h: map.h, grid, x: start.x, y: start.y,
++    drawn: { x: start.x, y: start.y }, trail: [], path: null, then: null, timer: null, cam: null, raf: null,
++  };
++}
++
++function isoMap(st) {
++  if (st.iso) return st.iso;
++  const themeId = st.map.zone.theme;
++  const ground = (LOCATION_MAP[themeId] || LOCATION_MAP.dungeon).ground;
++  const theme = isoTheme(themeId);
++  st.iso = {
++    w: st.w, h: st.h, theme, loc: { ground }, sight: () => 'clear',
++    grid: st.map.cells.map((row, y) => row.map((c, x) => ({ ground: ground[(x * 7 + y * 13) % ground.length], obstacle: c.obstacle, hazard: c.hazard, elevation: 0 }))),
++  };
++  return st.iso;
++}
++
++// ───────────────────────────── the explore screen ─────────────────────────────
++export function exploreStory(host) {
++  ctx = host || ctx;
++  stopWalking();
++  const s = story();
++  S = buildState();
++  const scene = S.scene;
++  if (scene.ending) { ctx.ending(s, scene); return; }
++  const act = Story.getStoryAct(scene.act);
++
++  const root = div('story-rpg story-screen');
++  const stage = div('rpg-stage');
++  const canvas = h('canvas');
++  canvas.id = 'rpg-canvas';
++  const tags = div('rpg-tags');
++  stage.append(canvas, tags);
++
++  const party = div('rpg-hud rpg-party');
++  for (const c of Story.activeParty(s)) {
++    const bar = div('rpg-hp'); const fill = div('rpg-hp-fill');
++    fill.style.width = `${clamp((c.hp / c.maxHp) * 100, 0, 100)}%`;
++    bar.appendChild(fill);
++    const card = div('rpg-member', portrait(c), div('rpg-member-info', h('div', 'rpg-member-name', c.name), bar, h('div', 'rpg-member-hp', `Lv${c.level} · ${c.hp}/${c.maxHp}`)));
++    card.addEventListener('click', () => packMenu(c.id));
++    party.appendChild(card);
++  }
++  party.appendChild(h('div', 'rpg-gold', `💰 ${s.gold || 0}`));
++
++  const quest = div('rpg-hud rpg-quest');
++  // Scene chapters usually already start with the act name ("Act I · The Wilderness").
++  quest.appendChild(h('div', 'rpg-kicker', scene.chapter || `${act.numeral} · ${act.title}`));
++  quest.appendChild(h('div', 'rpg-zone', `📍 ${S.map.zone.name}`));
++  quest.appendChild(h('div', 'rpg-quest-title', scene.title));
++  quest.appendChild(h('div', 'rpg-objective', objectiveText()));
++  quest.addEventListener('click', () => walkToObjective());
++
++  stage.append(party, quest, div('rpg-prompt'), div('rpg-flash'));
++  root.appendChild(stage);
++
++  const bar = div('rpg-bar');
++  bar.append(
++    btn('🧭 Go to objective (G)', walkToObjective, 'primary'),
++    btn('📜 Journal (J)', journalMenu),
++    btn('🎒 Pack (I)', () => packMenu()),
++    btn('👥 Party (P)', partyMenu),
++    btn('🗺 Map (V)', worldMenu),
++    S.camp ? btn('🚩 Break camp (C)', leaveCamp) : btn('🏕 Camp (C)', goCamp),
++    btn('🏠 Title', () => { Story.persistStory(s); ctx.title(); }, 'subtle'),
++  );
++  root.appendChild(bar);
++  ctx.screen('story', root, { cls: 'story-rpg-wrap' });
++
++  steer(stage, { camera: () => S && S.cam, moved: () => render(), grab: () => {}, scrolls: false });
++  canvas.addEventListener('click', onCanvasClick);
++  wireKeys();
++  render();
++  loop();
++  showFlash();
++  Story.persistStory(s);
++
++  // the very first moment of a new story plays by itself
++  if (!S.camp && scene.id === Story.STORY_START && !S.rpg.done.intro) {
++    S.rpg.done.intro = true;
++    const a = S.actors.find(x => x.type === 'story');
++    if (a) talkScene(a);
++  }
++}
++
++function objectiveText() {
++  if (S.camp) return 'Rest, trade, or talk with your companions.';
++  const a = S.actors.find(x => x.type === 'story' || x.type === 'foes' || x.type === 'travel');
++  if (!a) return 'Explore.';
++  if (a.type === 'travel') return `▶ ${a.name.replace(/^To /, 'Travel to ')}`;
++  return `▶ ${a.verb} ${a.name}`;
++}
++
++// ───────────────────────────── drawing ─────────────────────────────
++function render() {
++  if (!S) return;
++  const canvas = document.getElementById('rpg-canvas');
++  if (!canvas) return;
++  const g = canvas.getContext('2d');
++  const map = isoMap(S);
++  const host = canvas.parentElement;
++  const cw = Math.round(host.clientWidth || Math.min(1100, window.innerWidth || 900));
++  const ch = Math.round(Math.max(360, Math.min((window.innerHeight || 800) - 96, cw * Math.max(viewRatio(map), 1.1))));
++  const dpr = Math.min(2, window.devicePixelRatio || 1);
++  const bw = Math.round(cw * dpr), bh = Math.round(ch * dpr);
++  if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
++  canvas.style.width = cw + 'px';
++  canvas.style.height = ch + 'px';
++  g.setTransform(dpr, 0, 0, dpr, 0, 0);
++
++  const now = performance.now();
++  const animated = motionOn();
++  if (!S.cam) {
++    S.cam = new Camera('story');
++    if (S.cam.zoom <= 1) S.cam.zoom = S.cam.goalZoom = cw < 700 ? 2.4 : 1.6;
++    S.cam.frame(map, cw, ch, dpr, now, false);
++  }
++  // glide the party toward its tiles
++  const d = S.drawn;
++  const k = animated ? Math.min(1, (now - (S.last || now)) / STEP_MS) : 1;
++  S.last = now;
++  d.x += clamp(S.x - d.x, -k, k); d.y += clamp(S.y - d.y, -k, k);
++  const followKey = `${S.x},${S.y}`;
++  if (S.followed !== followKey) {
++    S.followed = followKey;
++    S.cam.touchedAt = -1e9;
++    if (feel.follow) S.cam.show([{ x: S.x, y: S.y, z: 0 }], now, 0.35);
++  }
++  const view = S.view = S.cam.frame(map, cw, ch, dpr, now, animated);
++
++  const decals = new Decals(map);
++  const things = [];
++  const bob = (seed, amp = 1.2) => (animated ? Math.sin(now / 320 + seed) * amp : 0) * view.s;
++  const sprite = (char, x, y, { scale = 1, hop = 0, alpha = 1 } = {}) => {
++    const sp = drawUnitSprite({ char });
++    things.push({
++      x: Math.round(x), y: Math.round(y),
++      draw: () => {
++        const c = tileCenter(view, map, x, y);
++        const w = (sp._dispW || sp.width) * UNIT_SCALE * view.s * scale;
++        const hh = (sp._dispH || sp.height) * UNIT_SCALE * view.s * scale;
++        g.fillStyle = 'rgba(8,6,16,0.35)';
++        ellipse(g, c.x, c.y + 3 * view.s, 11 * view.s * scale, 6.5 * view.s * scale); g.fill();
++        g.globalAlpha = alpha;
++        g.imageSmoothingEnabled = !!sp._isArt;
++        g.drawImage(sp, c.x - w / 2, c.y + HH * 0.4 * view.s - hh - hop, w, hh);
++        g.imageSmoothingEnabled = true;
++        g.globalAlpha = 1;
++      },
++    });
++  };
++  const icon = (text, x, y, seed) => things.push({
++    x, y,
++    draw: () => {
++      const c = tileCenter(view, map, x, y);
++      g.font = `${Math.round(22 * view.s)}px serif`;
++      g.textAlign = 'center'; g.textBaseline = 'alphabetic';
++      g.fillStyle = '#fff';
++      g.fillText(text, c.x, c.y + 4 * view.s - Math.abs(bob(seed, 1.5)));
++    },
++  });
++
++  const trailSet = S.map.trail || [];
++  for (const p of trailSet) decals.fill(p.x, p.y, 'rgba(214,180,120,0.10)');
++
++  S.actors.forEach((a, i) => {
++    const color = a.type === 'foes' || a.type === 'skirmish' ? 'rgba(255,80,60,0.85)'
++      : a.type === 'story' || a.type === 'travel' ? 'rgba(255,216,70,0.9)' : 'rgba(255,255,255,0.35)';
++    decals.ring(a.x, a.y, color, a.marker ? 2 : 1.2, 0.12);
++    if (a.char) sprite(a.char, a.x, a.y, { hop: Math.abs(bob(i * 1.7, 0.8)) });
++    else icon(a.icon || '❔', a.x, a.y, i);
++    // the rest of an enemy pack stands around its leader
++    (a.pack || []).forEach((m, j) => {
++      const [dx, dy] = [[1, 0], [0, 1], [-1, 0]][j];
++      const t = S.grid[a.y + dy] && S.grid[a.y + dy][a.x + dx];
++      if (t && !t.obstacle) sprite(m, a.x + dx, a.y + dy, { scale: 0.92, alpha: 0.95 });
++    });
++  });
++
++  // companions trail the hero
++  const lead = hero();
++  if (lead) {
++    const followers = S.camp ? [] : Story.activeParty(story()).filter(c => c.id !== lead.id);
++    followers.forEach((c, i) => {
++      const p = S.trail[i];
++      if (p) sprite(c, p.x, p.y, { scale: 0.95 });
++    });
++    const moving = Math.abs(S.x - d.x) + Math.abs(S.y - d.y) > 0.01;
++    decals.ring(S.x, S.y, 'rgba(255,232,60,0.9)', 2);
++    sprite(lead, d.x, d.y, { hop: moving ? Math.abs(Math.sin(now / 55)) * 4 * view.s : 0 });
++  }
++
++  drawScene(g, view, { map, decals, actors: things });
++  syncTags(view, map);
++}
++
++function syncTags(view, map) {
++  const layer = document.querySelector('.rpg-tags');
++  if (!layer) return;
++  if (layer.childElementCount !== S.actors.length) {
++    layer.textContent = '';
++    for (const a of S.actors) {
++      const tag = div(`rpg-tag rpg-tag-${a.type}`, a.marker ? h('div', 'rpg-marker', a.marker) : null, h('div', 'rpg-name', a.name));
++      tag.addEventListener('click', () => approach(a));
++      layer.appendChild(tag);
++    }
++  }
++  const near = nearest();
++  S.actors.forEach((a, i) => {
++    const el = layer.children[i];
++    const c = tileCenter(view, map, a.x, a.y);
++    el.style.left = c.x + 'px';
++    el.style.top = (c.y - (a.char ? 44 : 30) * view.s) + 'px';
++    el.classList.toggle('near', a === near);
++  });
++  const prompt = document.querySelector('.rpg-prompt');
++  if (prompt) prompt.textContent = near ? `[E] ${near.verb} ${near.name}` : 'WASD / arrows or click to walk · G goes to your objective';
++}
++
++function loop() {
++  if (!motionOn() || !S || S.raf) return;
++  const st = S;
++  let prev = 0;
++  const tick = (t) => {
++    st.raf = null;
++    if (S !== st || !document.getElementById('rpg-canvas')) return;
++    const busy = Math.abs(st.x - st.drawn.x) + Math.abs(st.y - st.drawn.y) > 0.01 || st.cam?.busy;
++    if (busy || (t - prev > 80 && !document.querySelector('.overlay'))) { prev = t; render(); }
++    st.raf = requestAnimationFrame(tick);
++  };
++  st.raf = requestAnimationFrame(tick);
++}
++
++// ───────────────────────────── movement & interaction ─────────────────────────────
++const dist = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
++function nearest() {
++  return S.actors.filter(a => dist(a, S) <= 1).sort((a, b) => (b.marker ? 1 : 0) - (a.marker ? 1 : 0))[0] || null;
++}
++const open = (x, y) => !!(S.grid[y] && S.grid[y][x] && !S.grid[y][x].obstacle);
++const paused = () => !!document.querySelector('.overlay');
++
++function stopWalking() {
++  if (S && S.timer) clearTimeout(S.timer);
++  if (S) { S.timer = null; S.path = null; S.then = null; }
++}
++
++function stepTo(x, y) {
++  S.trail.unshift({ x: S.x, y: S.y });
++  S.trail.length = Math.min(S.trail.length, 3);
++  S.x = x; S.y = y;
++  S.rpg.pos = { zone: S.rpg.zone, x, y };
++  Audio.footstepWalk(S.camp ? 'camp' : 'town');
++  render();
++  return !checkAggro();
++}
++
++/** Walking too close to a waiting enemy starts the encounter. */
++function checkAggro() {
++  const foe = S.actors.find(a => a.type === 'foes');
++  if (!foe) return false;
++  if (dist(foe, S) > 2) { calm = null; return false; }
++  if (calm === foe.scene.id) return false;
++  stopWalking();
++  talkScene(foe);
++  return true;
++}
++
++function keyStep(dx, dy) {
++  if (!S || paused()) return;
++  const now = performance.now();
++  if (motionOn() && now - (S.steppedAt || 0) < STEP_MS - 10) return;
++  stopWalking();
++  if (!open(S.x + dx, S.y + dy)) return;
++  S.steppedAt = now;
++  stepTo(S.x + dx, S.y + dy);
++}
++
++function walkPath(path, then) {
++  stopWalking();
++  S.path = path.slice();
++  S.then = then;
++  const st = S;
++  const next = () => {
++    st.timer = null;
++    if (S !== st || paused() || !st.path) return;
++    const p = st.path.shift();
++    if (p && !stepTo(p.x, p.y)) return;
++    if (!st.path || !st.path.length) {
++      const done = st.then;
++      st.path = null; st.then = null;
++      if (done) done();
++      return;
++    }
++    if (motionOn()) st.timer = setTimeout(next, STEP_MS);
++    else next();
++  };
++  if (!st.path.length) { st.path = null; st.then = null; if (then) then(); return; }
++  next();
++}
++
++/** Walk up to something and use it. */
++function approach(a) {
++  if (!S || paused()) return;
++  if (dist(a, S) <= 1) { stopWalking(); interact(a); return; }
++  let best = null;
++  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
++    if ((!dx && !dy) || !open(a.x + dx, a.y + dy)) continue;
++    const p = findWalkPath(S, a.x + dx, a.y + dy, 200);
++    if (p && (!best || p.length < best.length)) best = p;
++  }
++  if (best) walkPath(best, () => interact(a));
++}
++
++function walkToObjective() {
++  if (!S) return;
++  const a = S.actors.find(x => x.type === 'story' || x.type === 'foes' || x.type === 'travel') || S.actors.find(x => x.type === 'leave');
++  if (!a) return;
++  if (a.type === 'foes') calm = null; // asked for: start it on arrival
++  approach(a);
++}
++
++function onCanvasClick(e) {
++  if (!S || !S.view || paused()) return;
++  const rect = e.currentTarget.getBoundingClientRect();
++  const at = pick(S.view, isoMap(S), e.clientX - rect.left, e.clientY - rect.top);
++  if (!at) return;
++  const a = S.actors.find(x => x.x === at.x && x.y === at.y);
++  if (a) { approach(a); return; }
++  if (!open(at.x, at.y)) return;
++  const path = findWalkPath(S, at.x, at.y, 200);
++  if (path) walkPath(path, null);
++}
++
++function interact(a) {
++  Audio.play('ui/open', { vol: 0.5 });
++  switch (a.type) {
++    case 'story': case 'foes': talkScene(a); break;
++    case 'memory': talk(sceneBeats(a.scene), { title: a.name, actor: a, end: (box, close) => box.appendChild(btn('Farewell', close, 'primary')) }); break;
++    case 'travel': travelCard(a.to); break;
++    case 'shop': shopMenu(a.name); break;
++    case 'chest': openChestAt(a); break;
++    case 'lore': lookAt(a); break;
++    case 'bystander': talk([{ who: a.name, char: a.char, text: a.line }], { title: a.name, end: (box, close) => box.appendChild(btn('Goodbye', close, 'primary')) }); break;
++    case 'skirmish': confirmSkirmish(a); break;
++    case 'fire': campfire(); break;
++    case 'companion': campTalk(a.char); break;
++    case 'leave': leaveCamp(); break;
++  }
++}
++
++function openChestAt(a) {
++  const got = World.openChest(story(), S.rpg.zone, a.key, hero());
++  if (!got) { ctx.toast('The chest is empty.'); return; }
++  Audio.play('items/chest_open', { vol: 0.8 });
++  flash.push(`💰 +${got.gold} gold`, `🎁 ${got.item}`);
++  exploreStory();
++}
++
++function lookAt(a) {
++  const applied = World.inspectLore(story(), a.key);
++  flash.push(...rewardLines(applied));
++  talk([{ who: null, text: a.text }], { title: 'You look closer', end: (box) => box.appendChild(btn('Continue ▶', () => exploreStory(), 'primary')) });
++}
++
++// ───────────────────────────── the dialogue box ─────────────────────────────
++function sceneBeats(scene) {
++  const beats = (scene.intro || []).map(text => ({ who: null, text }));
++  for (const line of Story.storyDialogueBlocks(scene).flat()) {
++    beats.push({ speaker: line.s, who: null, text: line.t });
++  }
++  return beats;
++}
++
++function speakerOf(beat) {
++  if (beat.speaker === undefined) return { name: beat.who || '', char: beat.char || null, emoji: '📜', color: '#a89a7a' };
++  if (beat.speaker === null) return { name: '', char: null, emoji: '📜', color: '#a89a7a' };
++  const info = speakerInfo(beat.speaker);
++  if (info.kind === 'player') { const c = hero(); return { name: c ? c.name : 'You', char: c, emoji: info.emoji, color: info.color }; }
++  return { name: info.name, char: lookFor(WHO_BY_NAME.get(info.name)), emoji: info.emoji, color: info.color };
++}
++
++/**
++ * Play lines one at a time, then hand the box to `end(box, close)` for
++ * whatever comes next: choices, a fight, a farewell.
++ */
++function talk(beats, { title, end, actor, onClose } = {}) {
++  stopWalking();
++  document.querySelectorAll('.rpg-talk').forEach(o => o.remove());
++  const overlay = div('overlay rpg-talk');
++  const panel = div('overlay-panel rpg-talk-panel');
++  const face = div('rpg-face');
++  const nameEl = h('div', 'rpg-speaker');
++  const textEl = h('div', 'rpg-line');
++  const actions = div('rpg-actions');
++  const close = () => { clearInterval(typing); overlay.remove(); if (onClose) onClose(); };
++  const head = div('rpg-talk-head', h('div', 'rpg-talk-title', title || ''), btn('✕', close, 'subtle rpg-close'));
++  panel.append(head, div('rpg-talk-body', face, div('rpg-talk-text', nameEl, textEl)), actions);
++  overlay.appendChild(panel);
++
++  let i = 0, typing = null, full = '', finished = false;
++  const show = () => {
++    const beat = beats[i];
++    const sp = speakerOf(beat);
++    face.textContent = '';
++    face.appendChild(portrait(sp.char, sp.emoji, sp.color));
++    nameEl.textContent = sp.name || 'Narrator';
++    nameEl.style.color = sp.color || '';
++    textEl.classList.toggle('narration', !sp.name);
++    full = beat.text;
++    clearInterval(typing); typing = null;
++    if (motionOn()) {
++      let n = 0;
++      textEl.textContent = '';
++      typing = setInterval(() => {
++        n += 2;
++        textEl.textContent = full.slice(0, n);
++        if (n >= full.length) { clearInterval(typing); typing = null; }
++      }, 18);
++    } else textEl.textContent = full;
++  };
++  const finish = () => {
++    if (finished) return;
++    finished = true;
++    clearInterval(typing); typing = null;
++    if (full) textEl.textContent = full;
++    actions.textContent = '';
++    if (end) end(actions, close, { face, nameEl, textEl, panel });
++    else actions.appendChild(btn('Close', close, 'primary'));
++  };
++  const advance = () => {
++    if (finished) return;
++    if (typing) { clearInterval(typing); typing = null; textEl.textContent = full; return; }
++    if (i < beats.length - 1) { i++; show(); counter(); } else finish();
++  };
++  const nav = div('rpg-nav');
++  const count = h('span', 'rpg-count');
++  const counter = () => { count.textContent = `${i + 1}/${beats.length}`; };
++  const next = btn('Next ▶', advance, 'primary rpg-next');
++  const skip = btn('Skip ⏭', () => { i = beats.length - 1; show(); finish(); }, 'subtle rpg-skip');
++  overlay.advance = advance;
++  textEl.parentElement.addEventListener('click', advance);
++
++  ctx.overlay(overlay);
++  if (!beats.length) { finish(); return; }
++  show(); counter();
++  if (beats.length > 1) { nav.append(count, skip, next); actions.appendChild(nav); }
++  else finish();
++}
++
++// ───────────────────────────── story beats ─────────────────────────────
++/** The combat screen does not clear overlays itself, so close the talk box first. */
++function fight(skirmish) {
++  document.querySelectorAll('.rpg-talk').forEach(o => o.remove());
++  ctx.battle(skirmish);
++}
++
++function talkScene(actor) {
++  const scene = actor.scene;
++  talk(sceneBeats(scene), {
++    title: scene.title,
++    actor,
++    onClose: () => { calm = scene.id; },
++    end: (box, close, ui) => {
++      const s = story();
++      const choices = Story.availableStoryChoices(s, scene);
++      if (actor.type === 'foes') {
++        const enc = scene.encounter;
++        const counts = {};
++        for (const id of enc.enemies || []) { const n = Story.storyEnemyName(id); counts[n] = (counts[n] || 0) + 1; }
++        box.appendChild(div('rpg-foes', h('div', 'rpg-kicker', enc.boss ? '☠ BOSS BATTLE' : '⚔ BATTLE'),
++          h('div', 'rpg-foe-names', Object.entries(counts).map(([n, c]) => (c > 1 ? `${n} ×${c}` : n)).join(' · ')),
++          enc.intro ? h('p', 'rpg-foe-intro', enc.intro) : null));
++        box.appendChild(div('rpg-row', btn('⚔ To Battle!', () => fight(), 'primary huge'), btn('Step back', close, 'subtle')));
++      } else if (choices.length) {
++        const list = div('rpg-choices');
++        choices.forEach((ch, n) => {
++          const b = btn('', () => choose(scene, ch, box, ui), 'rpg-choice');
++          b.append(h('span', 'rpg-choice-num', n + 1), h('span', 'rpg-choice-text', ch.text));
++          if (ch.skill && ch.dc) {
++            const best = Story.bestForSkill(s, ch.skill);
++            const odds = best ? clamp((21 - (ch.dc - best.mod)) * 5, 5, 95) : 0;
++            b.appendChild(h('span', 'rpg-choice-tag', `🎲 ${ch.skill} DC ${ch.dc}${best ? ` · ${best.char.name} ${odds}%` : ''}`));
++          }
++          list.appendChild(b);
++        });
++        box.appendChild(list);
++      } else {
++        box.appendChild(btn('Continue ▶', () => {
++          if (scene.next) enterScene(scene.next);
++          exploreStory();
++        }, 'primary huge'));
++      }
++    },
++  });
++}
++
++/** After a decision: roll the die, tell what happened, and move the world on. */
++function choose(scene, choice, box, ui) {
++  const s = story();
++  const res = Story.resolveStoryChoice(s, scene, choice, makeRng());
++  const nextId = res.nextId;
++  const entered = nextId && Story.getStoryScene(nextId) ? Story.enterStoryScene(s, nextId) : null;
++  ui.panel.querySelector('.rpg-close').remove(); // no walking away from a decision made
++  box.textContent = '';
++
++  const reveal = () => {
++    const c = res.check;
++    ui.face.textContent = '';
++    ui.face.appendChild(portrait(c && c.char, '📜'));
++    ui.nameEl.textContent = c ? (c.success ? '✔ Success!' : '✖ Failure') : 'What happens';
++    ui.nameEl.style.color = c ? (c.success ? '#7ee08a' : '#ff7a6a') : '#e8d8b0';
++    ui.textEl.classList.add('narration');
++    ui.textEl.textContent = res.text || choice.text;
++    const lines = [...rewardLines(res.applied), ...rewardLines(entered && entered.enter)];
++    if (lines.length) box.appendChild(div('rpg-rewards', ...lines.map(t => h('span', 'rpg-chip', t))));
++    box.appendChild(btn('Continue ▶', () => {
++      exploreStory();
++      // a choice that leads to blows here and now springs the fight at once
++      const foe = S.actors.find(a => a.type === 'foes');
++      if (foe && World.zoneOfScene(scene.id) === S.rpg.zone) { calm = null; talkScene(foe); }
++    }, 'primary huge'));
++  };
++
++  if (!res.check) { reveal(); return; }
++  const c = res.check;
++  const die = h('div', 'rpg-die', c.die);
++  const math = h('div', 'rpg-math', `d20 ${c.die} ${c.mod >= 0 ? '+' : '−'} ${Math.abs(c.mod)} (${c.char ? c.char.name : 'No one'} · ${c.skill}) = ${c.total} vs DC ${c.dc}`);
++  box.append(die, math);
++  Audio.play('ui/click', { vol: 0.8 });
++  const land = () => {
++    die.textContent = c.die;
++    die.classList.remove('rolling');
++    die.classList.add(c.success ? 'good' : 'bad');
++    math.style.visibility = 'visible';
++    Audio.play(c.success ? 'items/gold' : 'ui/close', { vol: 0.7 });
++    reveal();
++  };
++  if (!motionOn()) { land(); return; }
++  die.classList.add('rolling');
++  math.style.visibility = 'hidden';
++  let n = 0;
++  const spin = setInterval(() => {
++    die.textContent = 1 + Math.floor(Math.random() * 20);
++    if (++n >= 14 || !die.isConnected) { clearInterval(spin); if (die.isConnected) land(); }
++  }, 65);
++}
++
++function confirmSkirmish(a) {
++  const scene = World.skirmishScene(S.rpg.zone, a);
++  talk([{ who: null, text: 'They have not seen you yet. Picking this fight is optional — there is experience and coin in it.' }], {
++    title: scene.title,
++    end: (box, close) => box.appendChild(div('rpg-row', btn('⚔ Attack', () => fight(scene), 'primary'), btn('Leave them', close, 'subtle'))),
++  });
++}
++
++function travelCard(to) {
++  const zone = World.zoneInfo(to);
++  const act = Story.getStoryAct(zone.act);
++  talk([{ who: null, text: `The road leads on to ${zone.name}.` }], {
++    title: `${act.numeral} · ${act.title}`,
++    end: (box, close) => box.appendChild(div('rpg-row', btn('Set out ▶', () => {
++      S.rpg.zone = to;
++      S.rpg.pos = null;
++      calm = null;
++      exploreStory();
++    }, 'primary huge'), btn('Not yet', close, 'subtle'))),
++  });
++}
++
++// ───────────────────────────── camp ─────────────────────────────
++function goCamp() {
++  const s = story();
++  const rpg = World.rpgState(s);
++  if (rpg.zone === World.CAMP_ID) return;
++  rpg.back = { zone: rpg.zone, pos: rpg.pos };
++  rpg.zone = World.CAMP_ID;
++  rpg.pos = null;
++  exploreStory();
++}
++
++function leaveCamp() {
++  const rpg = World.rpgState(story());
++  const back = rpg.back || {};
++  rpg.zone = back.zone && ZONE_MAP[back.zone] ? back.zone : World.zoneOfScene(story().sceneId);
++  rpg.pos = back.pos || null;
++  exploreStory();
++}
++
++function campfire() {
++  const s = story();
++  talk([{ who: null, text: `The fire crackles in the quiet between chapters. Long rests taken: ${s.rests || 0}.` }], {
++    title: 'Campfire',
++    end: (box, close) => box.appendChild(div('rpg-row',
++      btn('🔥 Long Rest — heal everyone', () => {
++        Story.longRestStory(s);
++        flash.push('🔥 The party is fully healed.');
++        exploreStory();
++      }, 'primary'),
++      btn('🎭 Hear a tale', () => campTalk(null), ''),
++      btn('Not now', close, 'subtle'))),
++  });
++}
++
++function campTalk(char) {
++  const s = story();
++  const name = char && char.storyOrigin && COMPANION_DEFS[char.storyOrigin] ? COMPANION_DEFS[char.storyOrigin].name : null;
++  const mine = name ? STORY_BANTER.filter(b => (b.lines || []).some(l => speakerInfo(l.s).name === name)) : STORY_BANTER;
++  const tale = mine.length ? mine[Math.floor(Math.random() * mine.length)] : null;
++  const beats = tale ? tale.lines.map(l => ({ speaker: l.s, text: l.t }))
++    : [{ who: char ? char.name : null, char, text: char ? `${char.name} nods at the fire and lets the silence sit a while.` : 'A quiet night.' }];
++  const benched = char && !s.active.includes(char.id);
++  talk(beats, {
++    title: char ? char.name : 'Around the fire',
++    end: (box, close) => box.appendChild(div('rpg-row',
++      char ? btn(benched ? '⚔ Join Active Party' : '⛺ Stay at Camp', () => {
++        const res = Story.toggleStoryActive(s, char.id);
++        ctx.toast(res.msg);
++        close();
++      }) : null,
++      btn('Another tale', () => campTalk(char), 'subtle'),
++      btn('Goodnight', close, 'primary'))),
++  });
++}
++
++// ───────────────────────────── menus ─────────────────────────────
++function menu(cls, title, build) {
++  stopWalking();
++  document.querySelectorAll('.rpg-menu').forEach(o => o.remove());
++  const overlay = div(`overlay rpg-menu ${cls}`);
++  const panel = div('overlay-panel rpg-menu-panel');
++  const close = () => { overlay.remove(); };
++  panel.appendChild(div('rpg-talk-head', h('h3', 'accent', title), btn('✕', close, 'subtle rpg-close')));
++  build(panel, close);
++  overlay.appendChild(panel);
++  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
++  ctx.overlay(overlay);
++}
++
++/** Close a menu and redraw the HUD so HP, gold and gear are current. */
++function refresh(again) {
++  exploreStory();
++  again();
++}
++
++function journalMenu() {
++  const s = story();
++  const scene = Story.currentStoryScene(s);
++  const prog = Story.storyProgress(s);
++  menu('rpg-journal', '📜 Journal', (panel) => {
++    panel.appendChild(h('div', 'rpg-kicker', 'CURRENT QUEST'));
++    panel.appendChild(h('div', 'rpg-quest-title', `${scene.title} — ${scene.location || ''}`));
++    panel.appendChild(h('p', 'rpg-objective', objectiveText()));
++    panel.appendChild(h('div', 'muted', `📖 ${prog.visited}/${prog.total} chapters · ⚔ ${prog.battles} battles won · 🔥 ${s.rests || 0} rests`));
++    const list = div('rpg-scroll');
++    for (const id of Story.STORY_SCENE_ORDER) {
++      if (!s.visited[id] || id === scene.id) continue;
++      const sc = Story.getStoryScene(id);
++      list.appendChild(h('div', 'rpg-log', `✔ ${sc.chapter || ''} — ${sc.title}`));
++    }
++    for (const entry of s.journal) list.appendChild(h('div', 'rpg-log note', `• ${entry}`));
++    panel.appendChild(list);
++  });
++}
++
++function packMenu(charId) {
++  const s = story();
++  const c = s.roster.find(x => x.id === charId) || hero();
++  menu('rpg-pack', `🎒 ${c.name}`, (panel) => {
++    const tabs = div('rpg-tabs');
++    for (const m of s.roster) tabs.appendChild(btn(m.name, () => packMenu(m.id), m === c ? 'primary' : 'subtle'));
++    panel.appendChild(tabs);
++    const next = XP_THRESHOLDS[c.level];
++    const sheet = div('rpg-sheet', portrait(c), div('',
++      h('div', 'rpg-quest-title', `Lv${c.level} ${c.race ? c.race.name : ''} ${c.cls ? c.cls.name : c.classId}`),
++      h('div', '', `❤ ${c.hp}/${c.maxHp} · 🛡 AC ${computeAc(c)} · XP ${c.xp || 0}${next ? ' / ' + next : ''}`),
++      h('div', 'muted', ABILITIES.map(a => `${a} ${c.abilities[a]} (${mod(c.abilities[a]) >= 0 ? '+' : ''}${mod(c.abilities[a])})`).join(' · ')),
++    ));
++    panel.appendChild(sheet);
++    const gearName = (g) => (g ? g.replace(/_/g, ' ') : 'none');
++    panel.appendChild(h('div', 'rpg-equipped', `⚔ Weapon: ${gearName(c.weapon && c.weapon.base)} · 🦺 Armor: ${gearName(c.armor)}`));
++    const list = div('rpg-scroll');
++    for (const it of c.gearBag || []) {
++      list.appendChild(div('rpg-item', div('', h('div', 'rpg-item-name', it.name), h('div', 'muted', it.desc || it.kind)),
++        it.kind === 'weapon' || it.kind === 'armor' ? btn('Equip', () => {
++          const res = changeGearChar(c, `equip_${it.kind}`, { itemUid: it.uid });
++          ctx.toast(res.msg);
++          Story.persistStory(s);
++          refresh(() => packMenu(c.id));
++        }) : null));
++    }
++    for (const it of c.inventory || []) {
++      const def = CONSUMABLES[it.id] || {};
++      list.appendChild(div('rpg-item', div('', h('div', 'rpg-item-name', it.name), h('div', 'muted', def.desc || it.desc || '')),
++        def.heal ? btn('Drink', () => {
++          const res = World.drinkPotion(s, c, it.uid);
++          ctx.toast(res.msg);
++          refresh(() => packMenu(c.id));
++        }) : h('span', 'badge', 'in battle')));
++    }
++    if (!list.childElementCount) list.appendChild(h('p', 'muted', 'Nothing in the pack. Look for chests, or find a merchant.'));
++    panel.appendChild(list);
++  });
++}
++
++function shopMenu(name, buyerId) {
++  const s = story();
++  const buyer = s.roster.find(x => x.id === buyerId) || hero();
++  menu('rpg-shop', `💰 ${name} — you have ${s.gold || 0} gold`, (panel) => {
++    panel.appendChild(h('div', 'muted', 'Buying for:'));
++    const tabs = div('rpg-tabs');
++    for (const m of s.roster) tabs.appendChild(btn(m.name, () => shopMenu(name, m.id), m === buyer ? 'primary' : 'subtle'));
++    panel.appendChild(tabs);
++    const list = div('rpg-scroll');
++    for (const offer of World.shopStock(S.rpg.zone)) {
++      const b = btn(`${offer.price} g`, () => {
++        const res = World.buyItem(s, offer, buyer);
++        ctx.toast(res.msg);
++        if (res.ok) { Audio.play('items/gold', { vol: 0.7 }); refresh(() => shopMenu(name, buyer.id)); }
++      });
++      b.disabled = (s.gold || 0) < offer.price;
++      list.appendChild(div('rpg-item', div('', h('div', 'rpg-item-name', offer.name), h('div', 'muted', offer.desc)), b));
++    }
++    panel.appendChild(list);
++  });
++}
++
++function partyMenu() {
++  const s = story();
++  const active = Story.activeParty(s);
++  menu('story-party-overlay', `👥 Party — ${active.length}/4 active · ${s.roster.length} in roster`, (panel, close) => {
++    panel.appendChild(h('p', 'muted', 'Your hero always fights. Bring up to 3 companions (4 total); everyone else waits at camp.'));
++    const grid = div('grid story-party-grid');
++    for (const c of s.roster) {
++      const isHero = c.id === s.heroId || c.hero;
++      const isActive = isHero || s.active.includes(c.id);
++      const card = div('card story-party-card' + (isActive ? ' active' : ''), portrait(c),
++        h('div', 'card-title', `${isHero ? '👑 ' : ''}${c.name}`),
++        h('div', 'card-sub', `Lv${c.level} ${c.cls ? c.cls.name : c.classId}${c.storyTitle ? ' · ' + c.storyTitle : ''}`),
++        h('div', 'story-hp-text', `❤ ${c.hp}/${c.maxHp} HP · ${isActive ? '⚔ Active' : '⛺ At camp'}`));
++      if (!isHero) card.appendChild(btn(isActive ? '⛺ Stay at Camp' : '⚔ Join Active Party', () => {
++        const res = Story.toggleStoryActive(s, c.id);
++        ctx.toast(res.msg);
++        if (res.ok) refresh(partyMenu);
++      }));
++      grid.appendChild(card);
++    }
++    panel.append(grid, div('rpg-row', btn('Close', close, 'primary')));
++  });
++}
++
++function worldMenu() {
++  const s = story();
++  const here = World.rpgState(s).zone;
++  const goal = World.zoneOfScene(s.sceneId);
++  menu('rpg-world', '🗺 The World', (panel) => {
++    const list = div('rpg-scroll');
++    let act = null;
++    for (const z of ZONES) {
++      if (z.act !== act) { act = z.act; const a = Story.getStoryAct(act); list.appendChild(h('div', 'rpg-kicker', `${a.numeral} · ${a.title}`)); }
++      const seen = z.scenes.some(id => s.visited[id]);
++      const mark = z.id === goal ? '❗' : z.id === here ? '📍' : seen ? '✔' : '·';
++      list.appendChild(h('div', 'rpg-log' + (seen || z.id === goal ? '' : ' unseen'), `${mark} ${seen || z.id === goal ? z.name : '???'}`));
++    }
++    panel.appendChild(list);
++  });
++}
++
++// ───────────────────────────── keyboard ─────────────────────────────
++const KEYS = { arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1], arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0] };
++
++function onKey(e) {
++  if (!S || e.ctrlKey || e.metaKey || e.altKey || (e.target && e.target.tagName === 'INPUT')) return;
++  if (!document.querySelector('.story-rpg') || document.querySelector('.console-overlay')) return;
++  const k = e.key.toLowerCase();
++  const box = document.querySelector('.rpg-talk');
++  if (box) {
++    if (k === ' ' || k === 'enter' || k === 'e') {
++      e.preventDefault();
++      if (box.querySelector('.rpg-next')) box.advance();
++    } else if (/^[1-9]$/.test(k)) {
++      const b = box.querySelectorAll('.rpg-choice')[Number(k) - 1];
++      if (b) { e.preventDefault(); b.click(); }
++    }
++    return;
++  }
++  const openMenu = document.querySelector('.rpg-menu');
++  if (openMenu) { if (k === 'escape') openMenu.remove(); return; }
++  if (document.querySelector('.overlay')) return;
++  const acts = {
++    e: () => { const n = nearest(); if (n) { if (n.type === 'foes') calm = null; interact(n); } },
++    g: walkToObjective, j: journalMenu, i: () => packMenu(), p: partyMenu, v: worldMenu,
++    c: () => (S.camp ? leaveCamp() : goCamp()),
++    '+': () => zoom(1.3), '=': () => zoom(1.3), '-': () => zoom(1 / 1.3), 0: () => { S.cam.reset(performance.now()); render(); },
++  };
++  acts.enter = acts.e;
++  if (KEYS[k]) { e.preventDefault(); keyStep(...KEYS[k]); }
++  else if (acts[k]) { e.preventDefault(); acts[k](); }
++}
++
++function zoom(f) {
++  if (S.cam && S.cam.zoomBy(f, performance.now())) render();
++}
++
++function wireKeys() {
++  if (wired === window) return;
++  wired = window;
++  window.addEventListener('keydown', onKey);
++  // art that finishes loading must show even while a dialogue box pauses the loop
++  // (deferred: the sprite cache is cleared just after listeners are told)
++  onAssetsChanged(() => setTimeout(() => { if (document.getElementById('rpg-canvas')) render(); }, 0));
++  window.addEventListener('resize', () => { if (document.getElementById('rpg-canvas')) render(); });
++}
++
++/** Called when a fight is lost or fled, so it does not restart on arrival. */
++export function calmFoes(sceneId) { calm = sceneId; }
+diff --git a/style.css b/style.css
+index c2cdd4a..565bb87 100644
+--- a/style.css
++++ b/style.css
+@@ -899,3 +899,90 @@ p.penalty { color: var(--red); }
+   .story-choice { flex-direction: column; align-items: flex-start; gap: 6px; }
+   .story-dialogue-box { padding: 10px; }
+ }
++
++/* ---------- Story Mode RPG ---------- */
++.story-rpg-wrap { max-width: none !important; padding: 0 !important; }
++.story-rpg { width: 100%; max-width: 1200px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; padding: 8px; box-sizing: border-box; }
++.rpg-stage { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: #0a0a12; touch-action: none; }
++#rpg-canvas { display: block; }
++.rpg-tags { position: absolute; inset: 0; pointer-events: none; }
++.rpg-tag { position: absolute; transform: translate(-50%, -100%); text-align: center; pointer-events: auto; cursor: pointer; white-space: nowrap; }
++.rpg-name { font-size: 11px; background: rgba(10,8,18,.78); border: 1px solid #3a3a52; border-radius: 6px; padding: 1px 6px; color: #e8e0c8; }
++.rpg-tag-foes .rpg-name, .rpg-tag-skirmish .rpg-name { border-color: #a8443a; color: #ffc0b4; }
++.rpg-tag-story .rpg-name, .rpg-tag-travel .rpg-name { border-color: var(--gold); color: #ffe9a0; }
++.rpg-tag-chest .rpg-name, .rpg-tag-lore .rpg-name, .rpg-tag-memory .rpg-name { opacity: .65; }
++.rpg-tag.near .rpg-name { opacity: 1; box-shadow: 0 0 8px var(--gold); }
++.rpg-marker { font-size: 24px; font-weight: bold; color: #ffd83c; text-shadow: 0 0 6px #000; animation: rpg-bounce 1s ease-in-out infinite; }
++@keyframes rpg-bounce { 50% { transform: translateY(-6px); } }
++.rpg-hud { position: absolute; top: 8px; background: rgba(12,10,20,.84); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
++.rpg-party { left: 8px; display: flex; flex-direction: column; gap: 6px; width: 180px; }
++.rpg-member { display: flex; gap: 8px; align-items: center; cursor: pointer; }
++.rpg-member .rpg-portrait { width: 36px; height: 36px; font-size: 18px; }
++.rpg-member .rpg-portrait canvas { width: 36px; height: 36px; }
++.rpg-member-info { flex: 1; min-width: 0; }
++.rpg-member-name { font-size: 12px; font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.rpg-member-hp { font-size: 10px; color: var(--muted); }
++.rpg-hp { height: 6px; background: #241018; border-radius: 3px; overflow: hidden; }
++.rpg-hp-fill { height: 100%; background: linear-gradient(90deg, #a83a30, #e0684a); }
++.rpg-gold { font-size: 13px; color: #ffd86a; }
++.rpg-quest { right: 8px; top: 52px; max-width: 270px; cursor: pointer; } /* clears the fixed sound/settings toggles */
++.rpg-kicker { font-size: 10px; letter-spacing: 1.6px; text-transform: uppercase; color: var(--gold); margin-top: 4px; }
++.rpg-zone { font-size: 12px; color: var(--muted); }
++.rpg-quest-title { font-size: 16px; font-weight: bold; color: #f0e2b0; }
++.rpg-objective { font-size: 13px; color: #ffe9a0; margin-top: 2px; }
++.rpg-prompt { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); background: rgba(12,10,20,.84); border: 1px solid var(--border); border-radius: 16px; padding: 4px 14px; font-size: 12.5px; white-space: nowrap; pointer-events: none; }
++.rpg-flash { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; }
++.rpg-chip { background: rgba(30,22,10,.94); border: 1px solid var(--gold); border-radius: 14px; padding: 4px 12px; font-size: 13px; color: #ffe9a0; white-space: nowrap; }
++.rpg-bar, .rpg-row, .rpg-tabs, .rpg-rewards { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
++
++.overlay.rpg-talk { align-items: flex-end; background: rgba(4,3,10,.35); }
++.overlay-panel.rpg-talk-panel { width: min(820px, 96vw); max-width: none; max-height: 78vh; overflow-y: auto; margin-bottom: 14px; display: flex; flex-direction: column; gap: 10px; border: 2px solid #6a5a2a; }
++.rpg-talk-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
++.rpg-talk-title { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--gold); }
++.rpg-talk-body { display: flex; gap: 14px; align-items: flex-start; }
++.rpg-portrait { width: 96px; height: 96px; flex: 0 0 auto; border: 2px solid #4a4a62; border-radius: 10px; background: #15131f; display: flex; align-items: center; justify-content: center; font-size: 46px; overflow: hidden; }
++.rpg-portrait canvas { width: 96px; height: 96px; }
++.rpg-talk-text { flex: 1; cursor: pointer; min-height: 92px; }
++.rpg-speaker { font-weight: bold; font-size: 15px; margin-bottom: 4px; }
++.rpg-line { font-size: 16px; line-height: 1.6; }
++.rpg-line.narration { font-style: italic; color: #cfc6a8; }
++.rpg-actions { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
++.rpg-nav { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
++.rpg-count { font-size: 11px; color: var(--muted); margin-right: auto; }
++.rpg-choices { display: flex; flex-direction: column; gap: 6px; }
++.btn.rpg-choice { display: flex; gap: 10px; align-items: center; text-align: left; width: 100%; }
++.rpg-choice-num { color: var(--gold); font-weight: bold; }
++.rpg-choice-text { flex: 1; }
++.rpg-choice-tag { font-size: 11.5px; color: #9ad0ff; white-space: nowrap; }
++.rpg-foes { text-align: center; }
++.rpg-foe-names { font-weight: bold; color: #ffc0b4; }
++.rpg-foe-intro { margin: 4px 0; font-style: italic; color: #cfc6a8; }
++.rpg-die { align-self: center; width: 74px; height: 74px; border: 3px solid var(--gold); border-radius: 16px; display: flex; align-items: center; justify-content: center; font-size: 34px; font-weight: bold; }
++.rpg-die.rolling { animation: rpg-roll .25s linear infinite; }
++.rpg-die.good { border-color: #5ac25a; color: #7ee08a; }
++.rpg-die.bad { border-color: #d84a3c; color: #ff7a6a; }
++@keyframes rpg-roll { to { transform: rotate(360deg); } }
++.rpg-math { text-align: center; font-size: 13px; color: var(--muted); }
++
++.overlay-panel.rpg-menu-panel { width: min(680px, 96vw); max-width: none; max-height: 88vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
++.rpg-scroll { max-height: 48vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
++.rpg-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #14121d; border: 1px solid #2c2a40; border-radius: 8px; padding: 8px 10px; }
++.rpg-item-name { font-weight: bold; }
++.rpg-sheet { display: flex; gap: 12px; align-items: center; }
++.rpg-equipped { text-transform: capitalize; font-size: 13px; }
++.rpg-log { font-size: 13px; }
++.rpg-log.note, .rpg-log.unseen { color: var(--muted); }
++.story-party-card .rpg-portrait { align-self: center; }
++
++@media (max-width: 760px) {
++  .story-rpg { padding: 4px; }
++  .rpg-party { width: 112px; padding: 5px; }
++  .rpg-party .rpg-portrait { display: none; }
++  .rpg-quest { max-width: 170px; padding: 5px 8px; }
++  .rpg-quest .rpg-kicker, .rpg-quest .rpg-zone { display: none; }
++  .rpg-quest-title { font-size: 13px; }
++  .rpg-prompt { font-size: 11px; max-width: 94%; overflow: hidden; }
++  .rpg-talk-body { gap: 8px; }
++  .rpg-talk .rpg-portrait, .rpg-talk .rpg-portrait canvas { width: 60px; height: 60px; }
++  .btn.rpg-choice { flex-wrap: wrap; }
++}
+diff --git a/tools/story_test.mjs b/tools/story_test.mjs
+index d410330..9d7949e 100644
+--- a/tools/story_test.mjs
++++ b/tools/story_test.mjs
+@@ -436,86 +436,151 @@ click(titleStory);
+ assert(document.querySelector('.story-origin'), 'title Story Mode button opens origin selection');
+ step('mode chooser: Story Mode and title button open origin selection');
+ 
+-// ============================== 4. STORY SCREEN ==============================
++// ============================== 4. THE OVERWORLD ==============================
++const World = await import('../src/game/story_world.js');
++const { ZONES, SCENE_CAST } = await import('../src/data/story_world.js');
++const { findWalkPath } = await import('../src/game/walk.js');
++
++const placed = ZONES.flatMap(z => z.scenes);
++assert.equal(placed.length, STORY_SCENE_ORDER.length, 'every scene is placed once');
++assert.equal(new Set(placed).size, placed.length);
++for (const id of STORY_SCENE_ORDER) assert(placed.includes(id), `scene on the map: ${id}`);
++for (const id of STORY_SCENE_ORDER) {
++  const sc = STORY_SCENES[id];
++  if (!sc.encounter && !sc.ending) assert(SCENE_CAST[id], `someone or something stands for ${id}`);
++}
++for (const z of [...ZONES.map(z => z.id), World.CAMP_ID]) {
++  const map = z === World.CAMP_ID ? World.buildCamp() : World.buildZone(z);
++  const things = [...Object.values(map.sceneSpots), ...map.extras, map.exit];
++  if (z === World.CAMP_ID) things.push(map.fire, map.merchant, ...map.memberSpots);
++  const taken = new Set(things.map(p => `${p.x},${p.y}`));
++  const walk = {
++    w: map.w, h: map.h, x: map.entry.x, y: map.entry.y,
++    grid: map.cells.map((row, y) => row.map((c, x) => ({ obstacle: c.obstacle || c.hazard || (taken.has(`${x},${y}`) ? 'actor' : null) }))),
++  };
++  for (const p of things) {
++    let ok = false;
++    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
++      const x = p.x + dx, y = p.y + dy;
++      if ((x === walk.x && y === walk.y) || (walk.grid[y] && walk.grid[y][x] && !walk.grid[y][x].obstacle && findWalkPath(walk, x, y, 400))) ok = true;
++    }
++    assert(ok, `${z}: ${p.x},${p.y} can be walked up to`);
++  }
++}
++step('all 129 scenes are placed and every point of interest is reachable');
++
++const ui = () => document.querySelector('#ui');
++const talkBox = () => document.querySelector('.rpg-talk');
++const skipTalk = () => { const b = talkBox() && talkBox().querySelector('.rpg-skip'); if (b) click(b); };
++const key = k => window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: k, bubbles: true }));
++
+ clickBtn('Begin as Nyxara');
+ assert(G.story, 'origin start creates story state');
+ assert.equal(G.story.origin, 'shadowheart');
+ assert.equal(G.story.sceneId, 'prologue_1_wake');
+-assert.equal(Story.getStoryHero(G.story).name, 'Nyxara');
+ assert.equal(G.meta.hero, null, 'Story Mode leaves the Descent hero slot untouched');
+-assert(document.querySelector('#ui').textContent.includes('Waking Hell'), 'story screen shows scene title');
+-assert(document.querySelector('#ui').textContent.includes('Prologue · The Voidcrawler'), 'story screen shows act/chapter');
+-assert.equal(document.querySelectorAll('.story-choice').length, 2, 'prologue choices rendered');
+-assert(document.querySelector('.story-dialogue-preview .story-dialogue-line'), 'dialogue preview rendered');
+-step('begin Story Mode as Nyxara → prologue scene with dialogue and choices');
+-
+-// Dialogue modal opens and closes.
+-clickBtn('Read Dialogue');
+-let dlg = document.querySelector('.story-dialogue-overlay');
+-assert(dlg, 'dialogue modal opens');
+-assert(dlg.querySelectorAll('.story-dialogue-line').length >= 3, 'dialogue modal lists corpus lines');
+-assert(dlg.textContent.includes('Close'));
+-clickBtn('Close', dlg);
+-assert.equal(document.querySelector('.story-dialogue-overlay'), null, 'dialogue modal closes');
+-step('dialogue modal opens with corpus lines and closes');
+-
+-// Party modal: recruit, bench and re-activate a companion.
++assert(document.querySelector('#rpg-canvas'), 'the area is drawn');
++assert(ui().textContent.includes('Waking Hell') && ui().textContent.includes('Prologue · The Voidcrawler'), 'quest tracker');
++assert(talkBox(), 'the opening beat plays by itself');
++const first = talkBox().querySelector('.rpg-line').textContent;
++key(' ');
++assert.notEqual(talkBox().querySelector('.rpg-line').textContent, first, 'Space advances one line');
++skipTalk();
++assert.equal(talkBox().querySelectorAll('.rpg-choice').length, 2, 'choices in the dialogue box');
++step('new story opens on the map with the first scene playing line by line');
++
++clickBtn('✕', talkBox());
++assert.equal(talkBox(), null);
++const before = { ...G.story.rpg.pos };
++key('d'); key('w'); key('d');
++assert.notDeepEqual(G.story.rpg.pos, before, 'WASD walks the hero');
++key('g');
++assert(talkBox(), 'G walks to the objective and starts talking');
++skipTalk();
++step('walk with the keys and return to the objective');
++
+ const recA = Story.recruitCompanion(G.story, 'astarion');
+-assert(recA.ok && recA.char, 'Vaelis recruited for party test');
++assert(recA.ok);
++clickBtn('✕', talkBox());
++uiStory.storyScreen();
++clickBtn('Party (P)');
++let pm = () => document.querySelector('.story-party-overlay');
++assert(pm().textContent.includes('2/4 active'));
++const card = () => [...pm().querySelectorAll('.story-party-card')].find(c => c.textContent.includes('Vaelis'));
++clickBtn('Stay at Camp', card());
++assert.equal(G.story.active.includes(recA.char.id), false);
++clickBtn('Join Active Party', card());
++assert.equal(G.story.active.includes(recA.char.id), true);
++clickBtn('Close', pm());
++step('party menu benches and re-activates companions');
++
++G.story.gold = 500;
++clickBtn('Camp (C)');
++assert.equal(G.story.rpg.zone, World.CAMP_ID, 'camp is a place');
++assert(ui().textContent.includes('Cairn') && ui().textContent.includes('Vaelis'), 'merchant and companions at camp');
++key('g'); // nothing urgent in camp: walks to the way out
++assert.notEqual(G.story.rpg.zone, World.CAMP_ID, 'the flag leads back to the road');
++clickBtn('Camp (C)');
++const tagFor = name => [...document.querySelectorAll('.rpg-tag')].find(t => t.textContent.includes(name));
++click(tagFor('Cairn'));
++let shop = document.querySelector('.rpg-shop');
++assert(shop, 'trading');
++const potions = () => Story.getStoryHero(G.story).inventory.filter(i => i.id === 'healing_potion').length;
++const had = potions();
++const row = [...shop.querySelectorAll('.rpg-item')].find(r => r.textContent.includes('Potion of Healing'));
++click(row.querySelector('button'));
++assert.equal(potions(), had + 1, 'bought a potion');
++assert.equal(G.story.gold, 450);
++clickBtn('✕', document.querySelector('.rpg-shop'));
++Story.getStoryHero(G.story).hp = 1;
+ uiStory.storyScreen();
+-clickBtn('👥 Party');
+-let pmodal = document.querySelector('.story-party-overlay');
+-assert(pmodal, 'party modal opens');
+-assert(pmodal.textContent.includes('Nyxara') && pmodal.textContent.includes('Vaelis'));
+-assert(pmodal.textContent.includes('2/4 active'), 'active count shown');
+-let astCard = [...pmodal.querySelectorAll('.story-party-card')].find(c => c.textContent.includes('Vaelis'));
+-clickBtn('Stay at Camp', astCard);
+-pmodal = document.querySelector('.story-party-overlay');
+-assert(pmodal, 'party modal re-renders after toggle');
+-assert.equal(G.story.active.includes(recA.char.id), false, 'Vaelis moved to camp');
+-astCard = [...pmodal.querySelectorAll('.story-party-card')].find(c => c.textContent.includes('Vaelis'));
+-assert(astCard.textContent.includes('At camp'), 'camp status rendered');
+-clickBtn('Join Active Party', astCard);
+-pmodal = document.querySelector('.story-party-overlay');
+-assert.equal(G.story.active.includes(recA.char.id), true, 'Vaelis rejoins active party');
+-clickBtn('Close', document.querySelector('.story-party-overlay'));
+-assert.equal(document.querySelector('.story-party-overlay'), null, 'party modal closes');
+-step('party modal: recruit, bench and re-activate companions');
+-
+-// Camp modal: banter + long rest heals and returns to the scene.
+-G.story.roster[0].hp = 1;
+-clickBtn('🔥 Camp');
+-let cmodal = document.querySelector('.story-camp-overlay');
+-assert(cmodal, 'camp modal opens');
+-assert(cmodal.textContent.includes('Long Rest'));
+-assert(cmodal.querySelectorAll('.story-banter-lines .story-dialogue-line').length > 0, 'camp banter from corpus');
+-clickBtn('Another tale', cmodal);
+-assert(cmodal.querySelectorAll('.story-banter-lines .story-dialogue-line').length > 0, 'another banter entry shows');
+-clickBtn('Long Rest', cmodal);
+-assert.equal(document.querySelector('.story-camp-overlay'), null, 'camp modal closes after rest');
+-assert.equal(G.story.rests, 1, 'rest counted');
+-assert(G.story.roster.every(c => c.hp === c.maxHp), 'long rest healed the party');
+-assert(document.querySelector('#ui').textContent.includes('Waking Hell'), 'returns to story scene after rest');
+-step('camp modal: banter and long rest heal the party');
+-
+-// Non-skill choice → outcome screen → Continue → battle scene.
+-const freeChoice = [...document.querySelectorAll('.story-choice')].find(b => b.textContent.includes('Tear yourself free of the pod'));
++clickBtn('Pack (I)');
++clickBtn('Drink', document.querySelector('.rpg-pack'));
++assert(Story.getStoryHero(G.story).hp > 1, 'potion heals outside battle');
++clickBtn('✕', document.querySelector('.rpg-pack'));
++click(tagFor('Vaelis'));
++assert(talkBox(), 'companions can be spoken to');
++skipTalk();
++clickBtn('Goodnight', talkBox());
++click(tagFor('Campfire'));
++clickBtn('Long Rest', talkBox());
++assert.equal(G.story.rests, 1);
++assert(G.story.roster.every(c => c.hp === c.maxHp));
++clickBtn('Break camp');
++assert.notEqual(G.story.rpg.zone, World.CAMP_ID);
++step('camp: merchant, potion, companions, long rest and back to the road');
++
++const chest = [...document.querySelectorAll('.rpg-tag')].find(t => t.textContent === 'Chest');
++const goldBefore = G.story.gold;
++click(chest);
++assert(G.story.gold > goldBefore, 'chest pays out');
++clickBtn('Journal (J)');
++assert(document.querySelector('.rpg-journal').textContent.includes('CURRENT QUEST'));
++clickBtn('✕', document.querySelector('.rpg-journal'));
++clickBtn('Map (V)');
++assert(document.querySelector('.rpg-world').textContent.includes('The Voidcrawler'));
++clickBtn('✕', document.querySelector('.rpg-world'));
++step('chests, journal and world map');
++
++key('g');
++skipTalk();
++const freeChoice = [...talkBox().querySelectorAll('.rpg-choice')].find(b => b.textContent.includes('Tear yourself free of the pod'));
+ click(freeChoice);
+-assert(document.querySelector('.story-outcome'), 'choice outcome screen renders');
+-assert(document.querySelector('#ui').textContent.includes('The pod splits with a wet crack'), 'outcome text shown');
+-assert([...document.querySelectorAll('#ui button')].some(b => b.textContent.includes('Continue')), 'outcome Continue button');
+-clickBtn('Continue');
+-assert.equal(G.story.sceneId, 'prologue_2_mindflayer', 'Continue enters next scene');
+-assert(document.querySelector('#ui').textContent.includes('Devourers in the Dark'));
+-assert(document.querySelector('.story-encounter'), 'encounter box rendered');
+-assert(document.querySelector('#ui').textContent.includes('Imp') || document.querySelector('#ui').textContent.includes('imp'), 'enemy names shown');
+-step('choice outcome → Continue → next battle scene');
++assert(talkBox().textContent.includes('The pod splits with a wet crack'), 'outcome told in the box');
++assert.equal(G.story.sceneId, 'prologue_2_mindflayer', 'the decision is saved at once');
++clickBtn('Continue', talkBox());
++assert(talkBox(), 'the choice springs the ambush');
++skipTalk();
++assert(talkBox().querySelector('.rpg-foes'), 'the fight is offered after the dialogue');
++assert(talkBox().textContent.includes('Imp'), 'enemy names shown');
++step('choice → outcome → the fight comes to you');
+ 
+ // ============================== 5. STORY BATTLES ==============================
+ clickBtn('To Battle!');
+ assert(G.combat && G.storyBattle, 'battle starts');
+ assert.equal(G.storyBattle.sceneId, 'prologue_2_mindflayer');
+ assert.equal(G.combat.story, true);
++assert.equal(document.querySelector('.rpg-talk'), null, 'the dialogue box does not cover the battle');
+ assert(document.querySelector('#combat-canvas'), 'combat canvas rendered');
+ assert(document.querySelector('.combat-hud'), 'combat HUD rendered');
+ assert(G.combat.units.some(u => u.team === 'player' && u.name === 'Nyxara'), 'hero unit in battle');
+@@ -548,14 +613,17 @@ G.combat.won = false;
+ uiStory.combatEnded();
+ await waitFor(() => document.querySelector('.story-battle-defeat'), 'second story defeat screen');
+ clickBtn('Return to Story');
+-assert(document.querySelector('#ui').textContent.includes('Devourers in the Dark'), 'returned to battle scene');
+-assert(document.querySelector('#ui').textContent.includes('To Battle!'), 'battle still available');
++assert(document.querySelector('#ui').textContent.includes('Devourers in the Dark'), 'returned to the map');
++assert.equal(document.querySelector('.rpg-talk'), null, 'the foe waits instead of re-ambushing');
++key('g');
++skipTalk();
++assert(document.querySelector('#ui') && talkBox().textContent.includes('To Battle!'), 'battle still available');
+ assert.equal(G.story.sceneId, 'prologue_2_mindflayer');
+ assert.equal(G.story.battlesWon.prologue_2_mindflayer, undefined);
+ step('story defeat → Return to Story restores the pre-battle scene');
+ 
+ // Win battle via debug console; verify sync/revive/rewards and Continue.
+-clickBtn('To Battle!');
++clickBtn('To Battle!', talkBox());
+ const winCombat = G.combat;
+ const heroU = winCombat.units.find(u => u.team === 'player' && u.name === 'Nyxara');
+ const allyU = winCombat.units.find(u => u.team === 'player' && u.name === 'Vaelis');
+@@ -584,7 +652,9 @@ assert.equal(allyAfter.hp, 3, 'surviving companion keeps combat HP');
+ clickBtn('Continue');
+ assert.equal(G.story.sceneId, 'prologue_3_shadowheart', 'result Continue enters next chapter');
+ assert(document.querySelector('#ui').textContent.includes('The Rune and the Pod'));
+-assert.equal(document.querySelectorAll('.story-choice').length, 3, 'next chapter choices rendered');
++key('g'); skipTalk();
++assert.equal(talkBox().querySelectorAll('.rpg-choice').length, 3, 'next chapter choices offered');
++clickBtn('✕', talkBox());
+ step('story battle victory → revive/rewards → Continue to next chapter');
+ 
+ // ============================== 6. SAVE / CONTINUE / ENDING ==============================
+@@ -602,6 +672,31 @@ clickBtn('Continue Story');
+ assert(document.querySelector('#ui').textContent.includes('The Rune and the Pod'), 'Continue Story resumes saved scene');
+ step('title Story Mode with save → Continue Your Story → resumes campaign');
+ 
++// Walk the entire campaign through the screens, winning every fight.
++let guard = 0, fights = 0, travels = 0;
++const zonesSeen = new Set();
++while (!document.querySelector('.story-ending')) {
++  assert(guard++ < 500, `stuck at ${G.story.sceneId} in ${G.story.rpg.zone}`);
++  if (document.querySelector('.story-battle-result')) { clickBtn('Continue'); continue; }
++  zonesSeen.add(G.story.rpg.zone);
++  if (!talkBox()) { key('g'); assert(talkBox(), `the objective answers at ${G.story.sceneId}`); }
++  skipTalk();
++  const box = talkBox();
++  const has = label => [...box.querySelectorAll('button')].find(b => b.textContent.includes(label));
++  const choice = box.querySelector('.rpg-choice');
++  if (has('Set out')) { travels++; click(has('Set out')); }
++  else if (has('To Battle')) {
++    click(has('To Battle'));
++    G.combat.units.filter(u => u.team === 'enemy').forEach(u => { u.hp = 0; u.dead = true; });
++    G.combat.over = true; G.combat.won = true; fights++;
++    uiStory.combatEnded();
++    await waitFor(() => document.querySelector('.story-battle-result'), `victory at ${G.story.sceneId}`);
++  } else if (choice) { click(choice); clickBtn('Continue', talkBox()); }
++  else click(has('Continue'));
++}
++assert(fights > 20 && travels > 20, `played through: ${fights} fights, ${travels} journeys`);
++step(`walked the whole campaign to the ending (${fights} fights, ${zonesSeen.size} areas)`);
++
+ // Ending / epilogue screen from the final scene.
+ G.story.sceneId = 'ending_epilogue';
+ G.story.finished = true;
