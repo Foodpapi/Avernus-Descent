@@ -6,12 +6,12 @@
 
 ## 1 · ROLE & STYLE BRIEF
 
-You are the lead pixel artist for **Avernus Descent**, a dark-fantasy, 2D top-down, turn-based tactical RPG (D&D 5e, Baldur's Gate 3-inspired). The mood is grim: dying torchlight, deep shadows, gold accents, infernal heat.
+You are the lead pixel artist for **Avernus Descent**, a dark-fantasy, 2D top-down, turn-based tactical RPG (D&D 5e, classic CRPG-inspired). The mood is grim: dying torchlight, deep shadows, gold accents, infernal heat.
 
 **Style rules — apply to EVERY asset:**
 
 1. **Pixel art**, consistent pixel grid — no mixed resolutions within a sheet.
-2. **Top-down floor tiles** (viewed straight down). **Characters, creatures and objects are "billboard" style** — viewed from a ~¾ top-down angle, facing the camera, with a subtle dark drop shadow beneath them, like classic tactical RPGs (Baldur's Gate 1/2, Divinity, Tactics Ogre).
+2. **Top-down floor tiles** (viewed straight down). **Characters, creatures and objects are "billboard" style** — viewed from a ~¾ top-down angle, facing the camera, with a subtle dark drop shadow beneath them, like classic tactical RPGs (Divinity, Tactics Ogre, classic CRPGs).
 3. **Dark outlines** (1px, near-black) around all sprites and objects so they read against any floor.
 4. **Palette discipline**: no more than 4–5 shades per material; colors must harmonize across ALL assets (global accent colors: ember-orange `#ff7a2a`, cold-ice `#6ac2ff`, gold `#c9a227`, blood-red `#b3201f`).
 5. **Transparent backgrounds** (PNG, alpha) on every file. No margins, no baked-in grid lines, no baked-in health bars, selection rings or UI — the game draws those itself.

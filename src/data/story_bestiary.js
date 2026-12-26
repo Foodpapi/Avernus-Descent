@@ -1,4 +1,4 @@
-// Story Mode bestiary: boss and archetype templates for the BG3 campaign
+// Story Mode bestiary: boss and archetype templates for the Emberfall campaign
 // encounters. Regular enemies reuse templates from monsters.js; these bespoke
 // stat blocks cover the named bosses and Underdark / Act II / Act III foes.
 // Fields match MONSTERS entries so buildMonster()/combat.js can use them as-is.
@@ -20,7 +20,7 @@ function mon(id, name, o) {
 
 export const STORY_BESTIARY = {
   // ---------------- PROLOGUE ----------------
-  commander_zhalk: mon('commander_zhalk', 'Commander Zhalk', {
+  commander_zhalk: mon('commander_zhalk', 'Commander Drazh', {
     cr: 3, ac: 16, hp: '10d8+30', type: 'fiend', xp: 300,
     stats: { STR: 16, DEX: 14, CON: 16, INT: 12, WIS: 12, CHA: 14 },
     attacks: [{ name: 'Greatsword', toHit: 6, dmg: '2d6+4', dmgType: 'slashing', range: 'melee' },
@@ -70,7 +70,7 @@ export const STORY_BESTIARY = {
   owlbear_cub_enemy: mon('owlbear_cub_enemy', 'Owlbear Cub', {
     cr: 0.25, ac: 12, hp: '2d6+2', type: 'monstrosity', xp: 50, size: 'Small',
     stats: { STR: 14, DEX: 12, CON: 12, INT: 3, WIS: 10, CHA: 6 },
-    attacks: [{ name: 'Scratch', toHit: 4, dmg: '1d6+2', dmgType: 'slashing', range: 'melee' }],
+    attacks: [{ name: 'Ruff', toHit: 4, dmg: '1d6+2', dmgType: 'slashing', range: 'melee' }],
     powers: [], themes: ['forest'],
     sprite: { shape: 'owlbear', color: '#a07a4a', size: 'small' },
   }),
@@ -88,7 +88,7 @@ export const STORY_BESTIARY = {
     powers: ['fanatic'], themes: ['ruins'],
     sprite: { shape: 'cultist', color: '#6a5a7a', size: 'medium', weapon: 'dagger' },
   }),
-  auntie_ethel: mon('auntie_ethel', 'Auntie Ethel', {
+  auntie_ethel: mon('auntie_ethel', 'Auntie Maren', {
     cr: 4, ac: 15, hp: '10d8+30', type: 'fey', xp: 1100,
     stats: { STR: 12, DEX: 15, CON: 16, INT: 16, WIS: 14, CHA: 16 },
     attacks: [{ name: 'Claws', toHit: 6, dmg: '2d6+3', dmgType: 'slashing', range: 'melee' },
@@ -96,7 +96,7 @@ export const STORY_BESTIARY = {
     powers: ['multiattack', 'magic_resistance'], themes: ['ruins'],
     sprite: { shape: 'humanoid', color: '#5f7a4a', size: 'medium', weapon: 'dagger' },
   }),
-  kagha_story: mon('kagha_story', 'Kagha', {
+  kagha_story: mon('kagha_story', 'Kaelith', {
     cr: 2, ac: 13, hp: '6d8+12', type: 'humanoid', xp: 450,
     stats: { STR: 10, DEX: 14, CON: 14, INT: 10, WIS: 15, CHA: 12 },
     attacks: [{ name: 'Quarterstaff', toHit: 4, dmg: '1d6+2', dmgType: 'bludgeoning', range: 'melee' },
@@ -112,15 +112,15 @@ export const STORY_BESTIARY = {
     powers: ['blood_frenzy', 'pack_tactics'], themes: ['mountain_pass', 'forest'],
     sprite: { shape: 'humanoid', color: '#9a7a4a', size: 'medium', weapon: 'spear' },
   }),
-  gnoll_flind: mon('gnoll_flind', 'Flind', {
+  gnoll_flind: mon('gnoll_flind', 'Grazzak', {
     cr: 3, ac: 15, hp: '9d8+27', type: 'humanoid', xp: 700, size: 'Large',
     stats: { STR: 17, DEX: 14, CON: 16, INT: 10, WIS: 13, CHA: 12 },
-    attacks: [{ name: 'Flail of the Absolute', toHit: 6, dmg: '1d10+4', dmgType: 'bludgeoning', range: 'melee', fx: 'paralyze_dc10' },
+    attacks: [{ name: 'Flail of the Dominion', toHit: 6, dmg: '1d10+4', dmgType: 'bludgeoning', range: 'melee', fx: 'paralyze_dc10' },
               { name: 'Longbow', toHit: 5, dmg: '1d8+3', dmgType: 'piercing', range: 9 }],
     powers: ['multiattack', 'blood_frenzy', 'pack_tactics'], themes: ['mountain_pass'],
     sprite: { shape: 'humanoid', color: '#7a5a3a', size: 'large', weapon: 'mace', bulky: true },
   }),
-  anders_paladin: mon('anders_paladin', 'Anders', {
+  anders_paladin: mon('anders_paladin', 'Wispron', {
     cr: 4, ac: 17, hp: '9d8+27', type: 'humanoid', xp: 1100,
     stats: { STR: 16, DEX: 12, CON: 16, INT: 10, WIS: 12, CHA: 14 },
     attacks: [{ name: 'Greatsword', toHit: 6, dmg: '2d6+4', dmgType: 'slashing', range: 'melee' },
@@ -136,7 +136,7 @@ export const STORY_BESTIARY = {
     powers: ['multiattack', 'regeneration'], themes: ['forest', 'mountain_pass'],
     sprite: { shape: 'troll', color: '#6a8a5a', size: 'large', weapon: 'club', bulky: true },
   }),
-  priestess_gut: mon('priestess_gut', 'Priestess Gut', {
+  priestess_gut: mon('priestess_gut', 'Priestess Grask', {
     cr: 2, ac: 13, hp: '7d8+14', type: 'humanoid', xp: 450,
     stats: { STR: 12, DEX: 12, CON: 14, INT: 10, WIS: 15, CHA: 12 },
     attacks: [{ name: 'Mace', toHit: 4, dmg: '1d6+2', dmgType: 'bludgeoning', range: 'melee' },
@@ -144,7 +144,7 @@ export const STORY_BESTIARY = {
     powers: ['fanatic'], themes: ['dungeon'],
     sprite: { shape: 'goblin', color: '#8a7a3a', size: 'small', weapon: 'mace' },
   }),
-  dror_ragzlin: mon('dror_ragzlin', 'Dror Ragzlin', {
+  dror_ragzlin: mon('dror_ragzlin', 'Drogath Razka', {
     cr: 4, ac: 15, hp: '10d8+30', type: 'humanoid', xp: 1100, size: 'Large',
     stats: { STR: 18, DEX: 12, CON: 16, INT: 10, WIS: 11, CHA: 12 },
     attacks: [{ name: 'Warhammer', toHit: 6, dmg: '1d8+4', dmgType: 'bludgeoning', range: 'melee' },
@@ -152,7 +152,7 @@ export const STORY_BESTIARY = {
     powers: ['multiattack', 'parry', 'big_swing'], themes: ['dungeon'],
     sprite: { shape: 'goblin', color: '#9a4a3a', size: 'large', weapon: 'mace', bulky: true },
   }),
-  minthara_boss: mon('minthara_boss', 'Nightwarden Minthara', {
+  minthara_boss: mon('minthara_boss', 'Nightwarden Vindra', {
     cr: 4, ac: 17, hp: '10d8+30', type: 'humanoid', xp: 1100,
     stats: { STR: 16, DEX: 14, CON: 16, INT: 12, WIS: 12, CHA: 15 },
     attacks: [{ name: 'Soul-Searing Blade', toHit: 6, dmg: '1d8+4', dmgType: 'slashing', range: 'melee' },
@@ -175,7 +175,7 @@ export const STORY_BESTIARY = {
     powers: ['parry'], themes: ['dungeon'],
     sprite: { shape: 'humanoid', color: '#6a6a7a', size: 'medium', weapon: 'spear' },
   }),
-  nere_boss: mon('nere_boss', 'Nere', {
+  nere_boss: mon('nere_boss', 'Kordhan', {
     cr: 4, ac: 16, hp: '9d8+27', type: 'humanoid', xp: 1100,
     stats: { STR: 15, DEX: 16, CON: 16, INT: 12, WIS: 11, CHA: 14 },
     attacks: [{ name: 'Shortsword', toHit: 6, dmg: '1d6+4', dmgType: 'piercing', range: 'melee' },
@@ -198,14 +198,14 @@ export const STORY_BESTIARY = {
     powers: ['multiattack', 'keen_senses'], themes: ['dungeon'],
     sprite: { shape: 'troll', color: '#6a5a4a', size: 'large', weapon: 'claws', bulky: true },
   }),
-  grym: mon('grym', 'Grym', {
+  grym: mon('grym', 'Volkar', {
     cr: 6, ac: 18, hp: '14d10+42', type: 'construct', xp: 2300, size: 'Large',
     stats: { STR: 20, DEX: 8, CON: 18, INT: 3, WIS: 11, CHA: 1 },
     attacks: [{ name: 'Adamantine Slam', toHit: 8, dmg: '2d10+5', dmgType: 'bludgeoning', range: 'melee' }],
     powers: ['multiattack', 'parry', 'magic_resistance'], themes: ['dungeon'],
     sprite: { shape: 'ogre', color: '#7a808a', size: 'large', weapon: 'club', bulky: true },
   }),
-  githyanki_warrior: mon('githyanki_warrior', 'Githyanki Warrior', {
+  githyanki_warrior: mon('githyanki_warrior', 'Aetherian Warrior', {
     cr: 2, ac: 16, hp: '6d8+12', type: 'humanoid', xp: 450,
     stats: { STR: 15, DEX: 14, CON: 14, INT: 12, WIS: 11, CHA: 10 },
     attacks: [{ name: 'Silver Greatsword', toHit: 5, dmg: '2d6+3', dmgType: 'slashing', range: 'melee' },
@@ -213,7 +213,7 @@ export const STORY_BESTIARY = {
     powers: ['multiattack', 'parry'], themes: ['mountain_pass'],
     sprite: { shape: 'humanoid', color: '#9a9a5a', size: 'medium', weapon: 'sword' },
   }),
-  gith_inquisitor: mon('gith_inquisitor', "Inquisitor W'wargaz", {
+  gith_inquisitor: mon('gith_inquisitor', "Inquisitor Va'zrak", {
     cr: 5, ac: 17, hp: '10d8+30', type: 'humanoid', xp: 1800,
     stats: { STR: 16, DEX: 14, CON: 16, INT: 14, WIS: 14, CHA: 14 },
     attacks: [{ name: 'Silver Greatsword', toHit: 7, dmg: '2d6+4', dmgType: 'slashing', range: 'melee' },
@@ -221,7 +221,7 @@ export const STORY_BESTIARY = {
     powers: ['multiattack', 'parry', 'mind_blast'], themes: ['mountain_pass'],
     sprite: { shape: 'humanoid', color: '#c0b060', size: 'medium', weapon: 'sword' },
   }),
-  githyanki_knight: mon('githyanki_knight', "Kith'rak Voss", {
+  githyanki_knight: mon('githyanki_knight', "Vael'kar Korvus", {
     cr: 6, ac: 18, hp: '12d8+36', type: 'humanoid', xp: 2300,
     stats: { STR: 17, DEX: 15, CON: 16, INT: 14, WIS: 14, CHA: 15 },
     attacks: [{ name: 'Silver Greatsword', toHit: 8, dmg: '2d6+5', dmgType: 'slashing', range: 'melee' },
@@ -246,7 +246,7 @@ export const STORY_BESTIARY = {
     powers: ['flyby', 'multiattack'], themes: ['town', 'ruins'],
     sprite: { shape: 'harpy', color: '#6a5a7a', size: 'medium' },
   }),
-  marcus_winged: mon('marcus_winged', 'Marcus', {
+  marcus_winged: mon('marcus_winged', 'Marvik', {
     cr: 4, ac: 15, hp: '9d8+27', type: 'fiend', xp: 1100,
     stats: { STR: 16, DEX: 15, CON: 16, INT: 12, WIS: 12, CHA: 14 },
     attacks: [{ name: 'Claws', toHit: 6, dmg: '2d6+4', dmgType: 'slashing', range: 'melee' },
@@ -254,14 +254,14 @@ export const STORY_BESTIARY = {
     powers: ['multiattack', 'flyby'], themes: ['town', 'ruins'],
     sprite: { shape: 'erinyes', color: '#7a6a8a', size: 'medium' },
   }),
-  oliver: mon('oliver', 'Oliver', {
+  oliver: mon('oliver', 'Olven', {
     cr: 4, ac: 14, hp: '8d8+24', type: 'fey', xp: 1100,
     stats: { STR: 10, DEX: 16, CON: 16, INT: 14, WIS: 12, CHA: 16 },
     attacks: [{ name: 'Shadow Blast', toHit: 6, dmg: '2d8+2', dmgType: 'necrotic', range: 8 }],
     powers: ['fireball_cast', 'magic_resistance'], themes: ['ruins'],
     sprite: { shape: 'humanoid', color: '#5a5a7a', size: 'small', weapon: 'dagger' },
   }),
-  gerringothe_thorm: mon('gerringothe_thorm', 'Gerringothe Thorm', {
+  gerringothe_thorm: mon('gerringothe_thorm', 'Orvella Draeven', {
     cr: 5, ac: 16, hp: '11d8+33', type: 'undead', xp: 1800,
     stats: { STR: 14, DEX: 14, CON: 16, INT: 12, WIS: 12, CHA: 16 },
     attacks: [{ name: 'Coin Slam', toHit: 6, dmg: '2d6+4', dmgType: 'bludgeoning', range: 'melee' },
@@ -269,7 +269,7 @@ export const STORY_BESTIARY = {
     powers: ['multiattack', 'parry', 'fanatic'], themes: ['ruins'],
     sprite: { shape: 'humanoid', color: '#b8a050', size: 'medium', weapon: 'mace' },
   }),
-  thisobald_thorm: mon('thisobald_thorm', 'Thisobald Thorm', {
+  thisobald_thorm: mon('thisobald_thorm', 'Thadrick Draeven', {
     cr: 5, ac: 14, hp: '12d10+36', type: 'undead', xp: 1800, size: 'Large',
     stats: { STR: 18, DEX: 10, CON: 18, INT: 10, WIS: 10, CHA: 14 },
     attacks: [{ name: 'Slam', toHit: 7, dmg: '2d8+4', dmgType: 'bludgeoning', range: 'melee' },
@@ -277,7 +277,7 @@ export const STORY_BESTIARY = {
     powers: ['multiattack', 'undead_fortitude'], themes: ['ruins'],
     sprite: { shape: 'ogre', color: '#8a7a3a', size: 'large', weapon: 'club', bulky: true },
   }),
-  malus_thorm: mon('malus_thorm', 'Malus Thorm', {
+  malus_thorm: mon('malus_thorm', 'Vareth Draeven', {
     cr: 5, ac: 15, hp: '10d8+30', type: 'undead', xp: 1800,
     stats: { STR: 14, DEX: 15, CON: 16, INT: 14, WIS: 14, CHA: 12 },
     attacks: [{ name: 'Bone Scalpel', toHit: 6, dmg: '2d6+4', dmgType: 'slashing', range: 'melee' },
@@ -285,15 +285,15 @@ export const STORY_BESTIARY = {
     powers: ['multiattack', 'parry', 'fanatic'], themes: ['ruins'],
     sprite: { shape: 'humanoid', color: '#7a4a4a', size: 'medium', weapon: 'dagger' },
   }),
-  kar_niss: mon('kar_niss', "Kar'niss", {
+  kar_niss: mon('kar_niss', "Vex'nir", {
     cr: 7, ac: 17, hp: '13d10+52', type: 'monstrosity', xp: 2900, size: 'Large',
     stats: { STR: 16, DEX: 18, CON: 18, INT: 12, WIS: 14, CHA: 14 },
-    attacks: [{ name: 'Moonlantern Claw', toHit: 8, dmg: '2d8+5', dmgType: 'slashing', range: 'melee', fx: 'poison_dc13' },
+    attacks: [{ name: 'Gloamlantern Claw', toHit: 8, dmg: '2d8+5', dmgType: 'slashing', range: 'melee', fx: 'poison_dc13' },
               { name: 'Venom Bolt', toHit: 8, dmg: '2d8+3', dmgType: 'poison', range: 9 }],
     powers: ['multiattack', 'pack_tactics', 'web_walk'], themes: ['forest', 'ruins'],
     sprite: { shape: 'spider', color: '#4a3a6a', size: 'large' },
   }),
-  minsc_boss: mon('minsc_boss', 'Minsc, the Stone Lord', {
+  minsc_boss: mon('minsc_boss', 'Torgar, the Stone Warden', {
     cr: 7, ac: 17, hp: '13d10+52', type: 'humanoid', xp: 2900,
     stats: { STR: 18, DEX: 16, CON: 18, INT: 10, WIS: 14, CHA: 12 },
     attacks: [{ name: 'Greatsword', toHit: 8, dmg: '2d6+5', dmgType: 'slashing', range: 'melee' },
@@ -301,15 +301,15 @@ export const STORY_BESTIARY = {
     powers: ['multiattack', 'reckless', 'pack_tactics'], themes: ['dungeon', 'town'],
     sprite: { shape: 'humanoid', color: '#8a5a3a', size: 'medium', weapon: 'sword', bulky: true },
   }),
-  balthazar: mon('balthazar', 'Balthazar', {
+  balthazar: mon('balthazar', 'Zaroth', {
     cr: 5, ac: 15, hp: '10d8+30', type: 'undead', xp: 1800,
     stats: { STR: 10, DEX: 14, CON: 16, INT: 17, WIS: 13, CHA: 12 },
-    attacks: [{ name: 'Staff of Myrkul', toHit: 5, dmg: '1d6+2', dmgType: 'bludgeoning', range: 'melee' },
+    attacks: [{ name: 'Staff of Vharos', toHit: 5, dmg: '1d6+2', dmgType: 'bludgeoning', range: 'melee' },
               { name: 'Necrotic Bolt', toHit: 7, dmg: '2d8+2', dmgType: 'necrotic', range: 9 }],
     powers: ['multiattack', 'fireball_cast'], themes: ['dungeon'],
     sprite: { shape: 'humanoid', color: '#7a6a5a', size: 'medium', weapon: 'spear' },
   }),
-  yurgir: mon('yurgir', 'Yurgir', {
+  yurgir: mon('yurgir', 'Khargul', {
     cr: 7, ac: 17, hp: '14d10+56', type: 'fiend', xp: 2900, size: 'Large',
     stats: { STR: 18, DEX: 16, CON: 18, INT: 13, WIS: 14, CHA: 16 },
     attacks: [{ name: 'Infernal Crossbow', toHit: 8, dmg: '2d8+5', dmgType: 'piercing', range: 10 },
@@ -317,7 +317,7 @@ export const STORY_BESTIARY = {
     powers: ['multiattack', 'magic_resistance', 'parry'], themes: ['dungeon'],
     sprite: { shape: 'bearded_devil', color: '#8a3a2a', size: 'large', weapon: 'axe' },
   }),
-  ketheric_thorm: mon('ketheric_thorm', 'Ketheric Thorm', {
+  ketheric_thorm: mon('ketheric_thorm', 'Maldrec Draeven', {
     cr: 8, ac: 17, hp: '15d8+60', type: 'undead', xp: 3900,
     stats: { STR: 17, DEX: 12, CON: 18, INT: 14, WIS: 15, CHA: 16 },
     attacks: [{ name: 'Reaping Scythe', toHit: 8, dmg: '2d8+5', dmgType: 'slashing', range: 'melee' },
@@ -325,17 +325,17 @@ export const STORY_BESTIARY = {
     powers: ['multiattack', 'parry', 'fanatic'], themes: ['dungeon'],
     sprite: { shape: 'humanoid', color: '#6a5a7a', size: 'medium', weapon: 'axe' },
   }),
-  apostle_myrkul: mon('apostle_myrkul', 'Apostle of Myrkul', {
+  apostle_myrkul: mon('apostle_myrkul', 'Apostle of Vharos', {
     cr: 10, ac: 18, hp: '17d10+85', type: 'undead', xp: 5900, size: 'Large',
     stats: { STR: 20, DEX: 11, CON: 20, INT: 14, WIS: 15, CHA: 16 },
-    attacks: [{ name: 'Scythe of Myrkul', toHit: 9, dmg: '2d10+6', dmgType: 'slashing', range: 'melee' },
+    attacks: [{ name: 'Scythe of Vharos', toHit: 9, dmg: '2d10+6', dmgType: 'slashing', range: 'melee' },
               { name: 'Necrotic Gaze', toHit: 8, dmg: '2d8+3', dmgType: 'necrotic', range: 9 }],
     powers: ['multiattack', 'parry', 'fanatic'], themes: ['dungeon'],
     sprite: { shape: 'skeleton', color: '#b8a878', size: 'large', weapon: 'axe' },
   }),
 
   // ---------------- ACT III ----------------
-  steel_watcher: mon('steel_watcher', 'Steel Watcher', {
+  steel_watcher: mon('steel_watcher', 'Iron Watcher', {
     cr: 5, ac: 18, hp: '10d8+30', type: 'construct', xp: 1800,
     stats: { STR: 18, DEX: 10, CON: 16, INT: 10, WIS: 12, CHA: 6 },
     attacks: [{ name: 'Slam', toHit: 7, dmg: '2d8+4', dmgType: 'bludgeoning', range: 'melee' },
@@ -343,7 +343,7 @@ export const STORY_BESTIARY = {
     powers: ['multiattack', 'parry', 'magic_resistance'], themes: ['town'],
     sprite: { shape: 'humanoid', color: '#8a8f7a', size: 'large', weapon: 'mace', bulky: true },
   }),
-  steel_watcher_titan: mon('steel_watcher_titan', 'Steel Watcher Titan', {
+  steel_watcher_titan: mon('steel_watcher_titan', 'Iron Watcher Titan', {
     cr: 8, ac: 19, hp: '15d10+60', type: 'construct', xp: 3900, size: 'Large',
     stats: { STR: 20, DEX: 10, CON: 18, INT: 10, WIS: 12, CHA: 6 },
     attacks: [{ name: 'Titan Slam', toHit: 8, dmg: '2d10+5', dmgType: 'bludgeoning', range: 'melee' },
@@ -351,22 +351,22 @@ export const STORY_BESTIARY = {
     powers: ['multiattack', 'parry', 'magic_resistance'], themes: ['town'],
     sprite: { shape: 'ogre', color: '#8a8f7a', size: 'large', weapon: 'club', bulky: true },
   }),
-  gortash: mon('gortash', 'Enver Gortash', {
+  gortash: mon('gortash', 'Cael Varen', {
     cr: 9, ac: 18, hp: '15d8+60', type: 'humanoid', xp: 5000,
     stats: { STR: 14, DEX: 16, CON: 18, INT: 16, WIS: 13, CHA: 18 },
-    attacks: [{ name: 'Gauntlet of Bane', toHit: 8, dmg: '2d8+5', dmgType: 'bludgeoning', range: 'melee' },
+    attacks: [{ name: 'Gauntlet of Kaevos', toHit: 8, dmg: '2d8+5', dmgType: 'bludgeoning', range: 'melee' },
               { name: 'Force Bomb', toHit: 8, dmg: '2d8+3', dmgType: 'force', range: 9 }],
     powers: ['multiattack', 'parry', 'fanatic'], themes: ['town'],
     sprite: { shape: 'humanoid', color: '#4a3a2a', size: 'medium', weapon: 'mace' },
   }),
-  sarevok: mon('sarevok', 'Sarevok Anchev', {
+  sarevok: mon('sarevok', 'Dravok Anvar', {
     cr: 8, ac: 18, hp: '14d8+56', type: 'humanoid', xp: 3900,
     stats: { STR: 18, DEX: 15, CON: 18, INT: 14, WIS: 12, CHA: 14 },
     attacks: [{ name: 'Sword of Chaos', toHit: 8, dmg: '2d6+5', dmgType: 'slashing', range: 'melee' }],
     powers: ['multiattack', 'parry', 'reckless'], themes: ['dungeon'],
     sprite: { shape: 'humanoid', color: '#6a5a5a', size: 'medium', weapon: 'sword' },
   }),
-  cazador: mon('cazador', 'Cazador Szarr', {
+  cazador: mon('cazador', 'Malachar Vayne', {
     cr: 7, ac: 16, hp: '13d8+52', type: 'undead', xp: 2900,
     stats: { STR: 16, DEX: 18, CON: 18, INT: 15, WIS: 13, CHA: 18 },
     attacks: [{ name: 'Claws', toHit: 7, dmg: '2d6+4', dmgType: 'slashing', range: 'melee' },
@@ -374,7 +374,7 @@ export const STORY_BESTIARY = {
     powers: ['multiattack', 'regeneration'], themes: ['dungeon'],
     sprite: { shape: 'humanoid', color: '#6a2a3a', size: 'medium', weapon: 'dagger' },
   }),
-  viconia: mon('viconia', 'Mother Superior Viconia', {
+  viconia: mon('viconia', 'Mother Superior Vessia', {
     cr: 7, ac: 17, hp: '12d8+36', type: 'humanoid', xp: 2900,
     stats: { STR: 12, DEX: 16, CON: 16, INT: 14, WIS: 18, CHA: 15 },
     attacks: [{ name: 'Mace of Darkness', toHit: 7, dmg: '1d6+4', dmgType: 'bludgeoning', range: 'melee' },
@@ -382,15 +382,15 @@ export const STORY_BESTIARY = {
     powers: ['multiattack', 'parry'], themes: ['dungeon'],
     sprite: { shape: 'humanoid', color: '#3a2a4a', size: 'medium', weapon: 'mace' },
   }),
-  lorroakan: mon('lorroakan', 'Lorroakan', {
+  lorroakan: mon('lorroakan', 'Lorvus', {
     cr: 6, ac: 15, hp: '10d8+30', type: 'humanoid', xp: 2300,
     stats: { STR: 10, DEX: 14, CON: 16, INT: 18, WIS: 12, CHA: 14 },
-    attacks: [{ name: 'Staff of Ramazith', toHit: 5, dmg: '1d6+2', dmgType: 'bludgeoning', range: 'melee' },
+    attacks: [{ name: 'Staff of Ramir', toHit: 5, dmg: '1d6+2', dmgType: 'bludgeoning', range: 'melee' },
               { name: 'Magic Missile', toHit: 8, dmg: '3d4', dmgType: 'force', range: 10 }],
     powers: ['fireball_cast', 'parry'], themes: ['town'],
     sprite: { shape: 'humanoid', color: '#5a4a8a', size: 'medium', weapon: 'spear' },
   }),
-  raphael: mon('raphael', 'Raphael', {
+  raphael: mon('raphael', 'Vesperin', {
     cr: 10, ac: 18, hp: '18d10+72', type: 'fiend', xp: 5900, size: 'Large',
     stats: { STR: 18, DEX: 16, CON: 18, INT: 17, WIS: 15, CHA: 20 },
     attacks: [{ name: 'Infernal Claws', toHit: 9, dmg: '2d8+5', dmgType: 'slashing', range: 'melee' },
@@ -398,7 +398,7 @@ export const STORY_BESTIARY = {
     powers: ['multiattack', 'parry', 'fire_breath', 'magic_resistance'], themes: ['dungeon'],
     sprite: { shape: 'balor', color: '#a83a2a', size: 'large', weapon: 'claws' },
   }),
-  orin: mon('orin', 'Orin the Red', {
+  orin: mon('orin', 'Vhessa the Red', {
     cr: 9, ac: 17, hp: '14d8+56', type: 'humanoid', xp: 5000,
     stats: { STR: 14, DEX: 20, CON: 18, INT: 14, WIS: 13, CHA: 16 },
     attacks: [{ name: 'Crimson Dagger', toHit: 9, dmg: '2d6+5', dmgType: 'piercing', range: 'melee' },
@@ -406,7 +406,7 @@ export const STORY_BESTIARY = {
     powers: ['multiattack', 'parry', 'sneaky'], themes: ['dungeon'],
     sprite: { shape: 'humanoid', color: '#8a2a2a', size: 'medium', weapon: 'dagger' },
   }),
-  ansur: mon('ansur', 'Ansur', {
+  ansur: mon('ansur', 'Aurex', {
     cr: 9, ac: 18, hp: '16d10+80', type: 'dragon', xp: 5000, size: 'Large',
     stats: { STR: 20, DEX: 12, CON: 20, INT: 14, WIS: 13, CHA: 16 },
     attacks: [{ name: 'Bite', toHit: 9, dmg: '2d10+6', dmgType: 'piercing', range: 'melee' },
@@ -421,14 +421,14 @@ export const STORY_BESTIARY = {
     powers: ['mind_blast', 'multiattack'], themes: ['dungeon', 'avernus'],
     sprite: { shape: 'mind_flayer', color: '#8a5a9a', size: 'medium' },
   }),
-  emperor: mon('emperor', 'The Emperor', {
+  emperor: mon('emperor', 'The Envoy', {
     cr: 8, ac: 16, hp: '14d8+56', type: 'aberration', xp: 3900,
     stats: { STR: 12, DEX: 16, CON: 18, INT: 20, WIS: 18, CHA: 18 },
     attacks: [{ name: 'Tentacles', toHit: 8, dmg: '2d8+4', dmgType: 'psychic', range: 'melee' }],
     powers: ['mind_blast', 'multiattack', 'parry'], themes: ['dungeon'],
     sprite: { shape: 'mind_flayer', color: '#7a5a9a', size: 'medium' },
   }),
-  netherbrain: mon('netherbrain', 'The Netherbrain', {
+  netherbrain: mon('netherbrain', 'The Voidbrain', {
     cr: 12, ac: 18, hp: '22d10+110', type: 'aberration', xp: 8400, size: 'Large',
     stats: { STR: 20, DEX: 12, CON: 20, INT: 22, WIS: 18, CHA: 20 },
     attacks: [{ name: 'Psionic Slam', toHit: 10, dmg: '2d10+6', dmgType: 'psychic', range: 'melee' },

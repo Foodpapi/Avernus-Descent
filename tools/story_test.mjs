@@ -189,18 +189,18 @@ assert(st, 'story starts');
 assert.equal(st.origin, 'shadowheart');
 assert.equal(st.sceneId, STORY_START);
 assert.equal(st.roster.length, 1);
-assert.equal(st.roster[0].name, 'Shadowheart');
+assert.equal(st.roster[0].name, 'Nyxara');
 assert.equal(st.roster[0].hero, true);
 assert.equal(st.roster[0].classId, 'cleric');
 assert(st.active.includes(st.heroId), 'hero is active');
-assert.equal(Story.getStoryHero(st).name, 'Shadowheart');
+assert.equal(Story.getStoryHero(st).name, 'Nyxara');
 assert.equal(Story.storyLevel(st), 1);
 assert.equal(Story.activeParty(st).length, 1);
 
 // Save/load round trip.
 Story.persistStory(st);
 const loaded = Story.loadStory();
-assert(loaded && loaded.roster.length === 1 && loaded.roster[0].name === 'Shadowheart', 'save/load round trip');
+assert(loaded && loaded.roster.length === 1 && loaded.roster[0].name === 'Nyxara', 'save/load round trip');
 assert.equal(loaded.sceneId, STORY_START);
 assert(loaded.roster[0].cls && loaded.roster[0].cls.id === 'cleric', 'loaded char has class def');
 
@@ -229,7 +229,7 @@ assert.equal(stFail.roster[0].xp || 0, 0, 'failed check grants no XP');
 // Recruitment, rewards and the active-party cap.
 const party = Story.startStory(null, 'gale', makeRng(5));
 const rec = Story.applyStoryEffect(party, { recruit: 'astarion', flags: ['met_astarion'], gold: 25, xp: 100 });
-assert.equal(rec.recruit && rec.recruit.name, 'Astarion');
+assert.equal(rec.recruit && rec.recruit.name, 'Vaelis');
 assert.equal(party.roster.length, 2);
 assert(party.active.includes(rec.recruit.id), 'new companion joins the active party');
 assert.equal(party.flags.met_astarion, true);
@@ -294,13 +294,13 @@ assert.equal(combat.units.filter(u => u.team === 'enemy').length, 2, 'two imps s
 assert(combat.units.every(u => u.initiative !== undefined));
 assert(combat.order.length === combat.units.length);
 
-const heroUnit = combat.units.find(u => u.team === 'player' && u.name === "Lae'zel");
-const allyUnit = combat.units.find(u => u.team === 'player' && u.name === 'Astarion');
+const heroUnit = combat.units.find(u => u.team === 'player' && u.name === "Kae'zra");
+const allyUnit = combat.units.find(u => u.team === 'player' && u.name === 'Vaelis');
 heroUnit.hp = 0; heroUnit.dead = true;
 allyUnit.hp = 3;
 Story.syncPartyAfterStoryCombat(battleStory, combat);
-const heroChar = battleStory.roster.find(c => c.name === "Lae'zel");
-const allyChar = battleStory.roster.find(c => c.name === 'Astarion');
+const heroChar = battleStory.roster.find(c => c.name === "Kae'zra");
+const allyChar = battleStory.roster.find(c => c.name === 'Vaelis');
 assert.equal(heroChar.dead, false, 'fallen hero revived');
 assert.equal(heroChar.hp, 1, 'fallen hero restored at 1 HP');
 assert.equal(allyChar.hp, 3, 'surviving ally keeps combat HP');
@@ -353,10 +353,10 @@ const epiDestroy = Story.storyEpilogue({
   roster: [], heroId: null,
 });
 assert(epiDestroy.title.includes('DESTROYED'), 'destroy ending title');
-assert(epiDestroy.lines.some(l => l.includes('Orpheus')), 'epilogue mentions Orpheus');
+assert(epiDestroy.lines.some(l => l.includes('Aurel')), 'epilogue mentions Aurel');
 assert(epiDestroy.companions.length > 0, 'epilogue has companion fates');
 const epiControl = Story.storyEpilogue({ flags: { ending_control: true }, roster: [], heroId: null });
-assert(epiControl.title.includes('ABSOLUTE REIGNS'), 'control ending title');
+assert(epiControl.title.includes('DOMINION REIGNS'), 'control ending title');
 
 // One full engine playthrough reaches the ending and recruits companions.
 const sim = Story.startStory(null, 'karlach', makeRng(123));
@@ -426,8 +426,8 @@ click(storyChoice);
 assert.equal(document.querySelector('.mode-overlay'), null, 'Story Mode closes the chooser');
 assert(document.querySelector('.story-origin'), 'Story Mode opens origin selection');
 assert.equal(document.querySelectorAll('.story-origin-card').length, 7, 'six origins + custom hero');
-assert(document.querySelector('.story-origin').textContent.includes('Custom Hero (Tav)'));
-assert(document.querySelector('.story-origin').textContent.includes('Shadowheart'));
+assert(document.querySelector('.story-origin').textContent.includes('Custom Hero (Rook)'));
+assert(document.querySelector('.story-origin').textContent.includes('Nyxara'));
 clickBtn('Back to Title');
 assert.equal(document.querySelector('.mode-overlay'), null, 'chooser not reshown on title return');
 const titleStory = [...document.querySelectorAll('.title-btns button')].find(b => b.textContent.includes('Story Mode'));
@@ -437,17 +437,17 @@ assert(document.querySelector('.story-origin'), 'title Story Mode button opens o
 step('mode chooser: Story Mode and title button open origin selection');
 
 // ============================== 4. STORY SCREEN ==============================
-clickBtn('Begin as Shadowheart');
+clickBtn('Begin as Nyxara');
 assert(G.story, 'origin start creates story state');
 assert.equal(G.story.origin, 'shadowheart');
 assert.equal(G.story.sceneId, 'prologue_1_wake');
-assert.equal(Story.getStoryHero(G.story).name, 'Shadowheart');
+assert.equal(Story.getStoryHero(G.story).name, 'Nyxara');
 assert.equal(G.meta.hero, null, 'Story Mode leaves the Descent hero slot untouched');
 assert(document.querySelector('#ui').textContent.includes('Waking Hell'), 'story screen shows scene title');
-assert(document.querySelector('#ui').textContent.includes('Prologue · The Nautiloid'), 'story screen shows act/chapter');
+assert(document.querySelector('#ui').textContent.includes('Prologue · The Voidcrawler'), 'story screen shows act/chapter');
 assert.equal(document.querySelectorAll('.story-choice').length, 2, 'prologue choices rendered');
 assert(document.querySelector('.story-dialogue-preview .story-dialogue-line'), 'dialogue preview rendered');
-step('begin Story Mode as Shadowheart → prologue scene with dialogue and choices');
+step('begin Story Mode as Nyxara → prologue scene with dialogue and choices');
 
 // Dialogue modal opens and closes.
 clickBtn('Read Dialogue');
@@ -461,23 +461,23 @@ step('dialogue modal opens with corpus lines and closes');
 
 // Party modal: recruit, bench and re-activate a companion.
 const recA = Story.recruitCompanion(G.story, 'astarion');
-assert(recA.ok && recA.char, 'Astarion recruited for party test');
+assert(recA.ok && recA.char, 'Vaelis recruited for party test');
 uiStory.storyScreen();
 clickBtn('👥 Party');
 let pmodal = document.querySelector('.story-party-overlay');
 assert(pmodal, 'party modal opens');
-assert(pmodal.textContent.includes('Shadowheart') && pmodal.textContent.includes('Astarion'));
+assert(pmodal.textContent.includes('Nyxara') && pmodal.textContent.includes('Vaelis'));
 assert(pmodal.textContent.includes('2/4 active'), 'active count shown');
-let astCard = [...pmodal.querySelectorAll('.story-party-card')].find(c => c.textContent.includes('Astarion'));
+let astCard = [...pmodal.querySelectorAll('.story-party-card')].find(c => c.textContent.includes('Vaelis'));
 clickBtn('Stay at Camp', astCard);
 pmodal = document.querySelector('.story-party-overlay');
 assert(pmodal, 'party modal re-renders after toggle');
-assert.equal(G.story.active.includes(recA.char.id), false, 'Astarion moved to camp');
-astCard = [...pmodal.querySelectorAll('.story-party-card')].find(c => c.textContent.includes('Astarion'));
+assert.equal(G.story.active.includes(recA.char.id), false, 'Vaelis moved to camp');
+astCard = [...pmodal.querySelectorAll('.story-party-card')].find(c => c.textContent.includes('Vaelis'));
 assert(astCard.textContent.includes('At camp'), 'camp status rendered');
 clickBtn('Join Active Party', astCard);
 pmodal = document.querySelector('.story-party-overlay');
-assert.equal(G.story.active.includes(recA.char.id), true, 'Astarion rejoins active party');
+assert.equal(G.story.active.includes(recA.char.id), true, 'Vaelis rejoins active party');
 clickBtn('Close', document.querySelector('.story-party-overlay'));
 assert.equal(document.querySelector('.story-party-overlay'), null, 'party modal closes');
 step('party modal: recruit, bench and re-activate companions');
@@ -518,8 +518,8 @@ assert.equal(G.storyBattle.sceneId, 'prologue_2_mindflayer');
 assert.equal(G.combat.story, true);
 assert(document.querySelector('#combat-canvas'), 'combat canvas rendered');
 assert(document.querySelector('.combat-hud'), 'combat HUD rendered');
-assert(G.combat.units.some(u => u.team === 'player' && u.name === 'Shadowheart'), 'hero unit in battle');
-assert(G.combat.units.some(u => u.team === 'player' && u.name === 'Astarion'), 'active companion in battle');
+assert(G.combat.units.some(u => u.team === 'player' && u.name === 'Nyxara'), 'hero unit in battle');
+assert(G.combat.units.some(u => u.team === 'player' && u.name === 'Vaelis'), 'active companion in battle');
 assert.equal(G.combat.units.filter(u => u.team === 'enemy').length, 2, 'two imps spawned');
 const preBattleHp = G.story.roster.map(c => c.hp);
 const firstCombat = G.combat;
@@ -557,8 +557,8 @@ step('story defeat → Return to Story restores the pre-battle scene');
 // Win battle via debug console; verify sync/revive/rewards and Continue.
 clickBtn('To Battle!');
 const winCombat = G.combat;
-const heroU = winCombat.units.find(u => u.team === 'player' && u.name === 'Shadowheart');
-const allyU = winCombat.units.find(u => u.team === 'player' && u.name === 'Astarion');
+const heroU = winCombat.units.find(u => u.team === 'player' && u.name === 'Nyxara');
+const allyU = winCombat.units.find(u => u.team === 'player' && u.name === 'Vaelis');
 heroU.hp = 0; heroU.dead = true;
 allyU.hp = 3;
 uiStory.openConsole();
@@ -577,7 +577,7 @@ assert.equal(G.storyBattle, null, 'story battle marker cleared');
 assert.equal(G.story.battlesWon.prologue_2_mindflayer, true, 'battle marked won');
 assert.equal(G.story.flags.nautiloid_corridor_clear, true, 'onWin flag applied');
 const heroAfter = Story.getStoryHero(G.story);
-const allyAfter = G.story.roster.find(c => c.name === 'Astarion');
+const allyAfter = G.story.roster.find(c => c.name === 'Vaelis');
 assert.equal(heroAfter.dead, false, 'fallen hero revived after battle');
 assert.equal(heroAfter.hp, 1, 'fallen hero returns at 1 HP');
 assert.equal(allyAfter.hp, 3, 'surviving companion keeps combat HP');
@@ -595,7 +595,7 @@ click(titleStory2);
 assert(document.querySelector('.story-start'), 'existing story opens Continue screen');
 let startText = document.querySelector('#ui').textContent;
 assert(startText.includes('Continue Your Story'));
-assert(startText.includes('Shadowheart'));
+assert(startText.includes('Nyxara'));
 assert(startText.includes('Chapters'));
 assert(startText.includes('Battles Won'));
 clickBtn('Continue Story');
@@ -613,9 +613,9 @@ G.story.flags.nightsong_spared = true;
 uiStory.storyScreen();
 assert(document.querySelector('.story-ending'), 'ending screen renders');
 const endText = document.querySelector('#ui').textContent;
-assert(endText.includes('THE NETHERBRAIN IS DESTROYED'), 'destroy ending title');
+assert(endText.includes('THE VOIDBRAIN IS DESTROYED'), 'destroy ending title');
 assert(endText.includes('Those Who Stood Beside You'), 'companion fates section');
-assert(endText.includes('Shadowheart'), 'epilogue companion entries');
+assert(endText.includes('Nyxara'), 'epilogue companion entries');
 assert([...document.querySelectorAll('#ui button')].some(b => b.textContent.includes('Return to Title')));
 assert([...document.querySelectorAll('#ui button')].some(b => b.textContent.includes('New Story')));
 clickBtn('Return to Title');

@@ -891,3 +891,20 @@ check_hd appearance_test` + `headless.js`.
   with no page errors.
 - Cache stamp is now **v=73** (`index.html` only). Hard-refresh (Ctrl+Shift+R)
   after deploying.
+
+## 2026-12-26 — Story Mode original-name de-branding pass (`?v=74`)
+
+**Root cause / goal:** Story Mode shipped with BG3/Forgotten Realms names in display content (characters, locations, deities, factions, terms, and title strings). Needed a reversible original-name pass so the campaign keeps the same structure/content but no longer uses copyrighted BG3/FR names.
+
+**What changed:**
+- Added `STORY_RENAME_MAP.json` (repo root) as the permanent source of truth for the rename: `524` replacement entries, `12` speaker-only entries, `38` title-word entries, and the 3 corpus path renames. Mapping is case-sensitive/longest-first/whole-word with apostrophe + accent folding, ALL-CAPS preservation, and a boundary rule that excludes `_` so internal IDs/flags (e.g. `nautiloid_corridor_clear`, `a1_creche`, `gith_patrol`, `minthara_spared`) stay unchanged. Revert is the reverse swap (canonical accented spellings are restored on revert).
+- Added `tools/story_rename.mjs` (`check`/`apply`/`revert`) with map validation and round-trip checks.
+- Rewrote `tools/gen_story_dialogue.mjs` to read the renamed corpus path and to map display strings (dialogue titles, speaker labels, line text, banter speakers/lines, codex names/samples) via the rename map while keeping dialogue keys, banter IDs, and engine IDs stable. Regenerated `src/data/story_dialogue.js` (still `94` dialogue scenes / `67` banter / `430` speakers).
+- Renamed the raw corpus folders/files on disk for consistency: `BG3 - parsed dialogue (EA patch 9)` -> `Emberfall Dialogue Corpus`, nested duplicate folder -> `Emberfall Dialogue Corpus/Emberfall Dialogue Corpus`, and `Baldurs Gate 3 Walkthrough.txt` -> `Emberfall Walkthrough.txt`. Raw corpus contents were not edited.
+- Applied renames to Story Mode data/source display text: `src/data/story_chars.js`, `story_campaign.js`, `story_prologue.js`, `story_act1_*.js`, `story_act2.js`, `story_act3a.js`, `story_act3b.js`, `story_endgame.js`, `story_bestiary.js`, and `src/game/story.js`. Kept internal IDs/flags/save key/alias keys stable; added `rook` handling and manually fixed the NPC name `Hope` -> `Solace` (speaker-only/common-word case).
+- Updated Story Mode UI copy in `src/ui.js` (mode card, origin screen, dialogue corpus label/comment) to original names (`Emberfall` campaign, `Voidcrawler`, `Voidbrain`), while leaving base-game Avernus/Mind Flayer/Bhaal content untouched.
+- Updated `tools/story_test.mjs` visible-name assertions only (`Nyxara`/`Vaelis`/`Kae'zra`/`Rook`/`Voidcrawler`/`Voidbrain`/`Dominion`/`Aurel`) and cleaned BG3 title refs in `README.md` / `ASSET_PROMPT.md`.
+
+**Verification:** `node tools/story_test.mjs` pass; `npm test` pass (full battery, including headless sim 10W/30L). `node tools/build.js` pass. Bumped `index.html` cache stamp `?v=73` -> `?v=74`.
+
+**Hard refresh:** Ctrl+Shift+R (cache stamp is now `?v=74`).

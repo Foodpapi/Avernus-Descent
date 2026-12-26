@@ -5666,7 +5666,7 @@ export function defeatScreen() {
 }
 
 // ============================== STORY MODE ==============================
-// Full Baldur's Gate 3 campaign layered on the same 5e combat engine. The
+// Full Emberfall campaign layered on the same 5e combat engine. The
 // title screen offers Descent Mode (the original roguelike) or Story Mode.
 
 function ensureStory() {
@@ -5725,8 +5725,8 @@ export function showModeChooser() {
   const story = div('mode-card mode-story');
   story.appendChild(h('div', 'mode-emoji', '📖'));
   story.appendChild(h('div', 'mode-title', 'Story Mode'));
-  story.appendChild(h('div', 'mode-sub', "Baldur's Gate 3 Campaign"));
-  story.appendChild(h('p', 'mode-desc', "Live the full BG3 story from the nautiloid crash to the Netherbrain — 129 chapters, real dialogue from the parsed script, 48 battles and ten recruitable companions. No permadeath; rest at camp between fights."));
+  story.appendChild(h('div', 'mode-sub', "The Emberfall Campaign"));
+  story.appendChild(h('p', 'mode-desc', "Live the full Emberfall campaign from the voidcrawler crash to the Voidbrain — 129 chapters, real dialogue from the parsed script, 48 battles and ten recruitable companions. No permadeath; rest at camp between fights."));
   story.appendChild(btn('📖 Story Mode', () => {
     modeChosen = true;
     overlay.remove();
@@ -5787,7 +5787,7 @@ export function storyOriginScreen() {
   const root = div('screen-center story-origin');
   root.appendChild(h('div', 'story-kicker', 'A NEW CAMPAIGN'));
   root.appendChild(h('h2', 'accent story-origin-title', '📖 Story Mode — Choose Your Origin'));
-  root.appendChild(h('p', 'center muted story-origin-lead', "Wake on the nautiloid with a mind flayer tadpole behind your eye. Choose who you were before the sky fell — or forge a custom hero (Tav)."));
+  root.appendChild(h('p', 'center muted story-origin-lead', "Wake on the voidcrawler with a mind flayer tadpole behind your eye. Choose who you were before the sky fell — or forge a custom hero (Rook)."));
   const badges = div('story-origin-stats');
   for (const t of ['129 chapters', '94 dialogue scenes', '48 battles', '7 acts', '10 companions']) {
     badges.appendChild(h('span', 'badge', t));
@@ -5871,7 +5871,7 @@ export function storyScreen() {
 
   for (const p of scene.intro || []) root.appendChild(h('p', 'story-intro', p));
 
-  // Dialogue (real lines from the parsed BG3 script)
+  // Dialogue (real lines from the parsed dialogue script)
   const blocks = Story.storyDialogueBlocks(scene);
   const lines = blocks.flat ? blocks.flat() : [].concat(...blocks);
   if (lines.length) {
@@ -5980,7 +5980,7 @@ function storyDialogueModal(scene) {
   head.appendChild(btn('✕', () => overlay.remove(), 'subtle story-close'));
   panel.appendChild(head);
   const total = blocks.reduce((n, b) => n + b.length, 0);
-  panel.appendChild(h('div', 'muted story-dialogue-count', `${total} lines from the parsed Baldur's Gate 3 dialogue corpus`));
+  panel.appendChild(h('div', 'muted story-dialogue-count', `${total} lines from the parsed Emberfall dialogue corpus`));
   const body = div('story-dialogue-scroll');
   for (const block of blocks) {
     const bwrap = div('story-dialogue-block');
